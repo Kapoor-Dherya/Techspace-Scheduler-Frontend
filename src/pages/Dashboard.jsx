@@ -1,7 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -10,11 +9,10 @@ import {
   Plus,
   Trash2,
   Upload,
-  X,
 } from "lucide-react";
 import "../dashboard.css";
 import "../dashboard-responsive.css";
-import { teams } from "../data/dashboardData";
+import { fetchTeams } from "../services/teamService";
 
 const isPastMeeting = (meeting) =>
   meeting.date && meeting.date < new Date().toISOString().slice(0, 10);
@@ -88,7 +86,14 @@ function MiniCalendar({ meetings, onViewCalendar }) {
   );
 }
 
-function MeetingCard({ meeting, onEdit, onUpdateMom, canEdit }) {
+function MeetingCard({
+  meeting,
+  onEdit,
+  onDelete,
+  onUpdateMom,
+  canEdit,
+  canDelete,
+}) {
   return (
     <article className="dashboard-meeting-row">
       <div className="meeting-date">
@@ -124,6 +129,15 @@ function MeetingCard({ meeting, onEdit, onUpdateMom, canEdit }) {
             onClick={() => onEdit(meeting)}
           >
             <Pencil size={15} />
+          </button>
+        )}
+        {canDelete && (
+          <button
+            className="icon-action"
+            title="Delete meeting"
+            onClick={() => onDelete(meeting)}
+          >
+            <Trash2 size={15} />
           </button>
         )}
         {meeting.momUrl || meeting.mom ? (
@@ -176,6 +190,8 @@ function MeetingPanel({
   canCreate,
   canEdit,
   onUpdateMom,
+  onDeleteMeeting,
+  canDeleteMeeting,
   title = "Upcoming Meetings",
 }) {
   return (
@@ -198,6 +214,8 @@ function MeetingPanel({
               key={meeting.id}
               meeting={meeting}
               onEdit={onEdit}
+              onDelete={onDeleteMeeting}
+              canDelete={canDeleteMeeting?.(meeting)}
               onUpdateMom={onUpdateMom}
               canEdit={canEdit}
             />
@@ -230,44 +248,51 @@ export default function Dashboard({
   onOpenAdminModal,
   onEditMeeting,
   onUpdateEventMom,
+  onDeleteMeeting,
+  canDeleteMeeting,
   canCreateMeeting = false,
   canPublishAnnouncement = false,
   canDeleteAnnouncement = () => false,
   onDeleteAnnouncement,
 }) {
+  const [teams, setTeams] = useState([]);
   const [visiblePastCount, setVisiblePastCount] = useState(8);
-  const [tasks, setTasks] = useState([
-    {
-      id: "task1",
-      teamId: "t1",
-      title: "Complete Dashboard UI",
-      status: "In Progress",
-      dueDate: "2026-11-18",
-    },
-    {
-      id: "task2",
-      teamId: "t1",
-      title: "Fix Frontend Bugs",
-      status: "Pending",
-      dueDate: "2026-11-20",
-    },
-    {
-      id: "task3",
-      teamId: "t1",
-      title: "Review Team Progress",
-      status: "Completed",
-      dueDate: "2026-11-12",
-    },
-    {
-      id: "task4",
-      teamId: "t1",
-      title: "Update Project Documentation",
-      status: "Pending",
-      dueDate: "2026-11-22",
-    },
-  ]);
+  const [tasks, setTasks] = useState([]);
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskDueDate, setNewTaskDueDate] = useState("");
+
+  useEffect(() => {
+    let isMounted = true;
+
+    fetchTeams()
+      .then((backendTeams) => {
+        if (isMounted) {
+          setTeams(backendTeams);
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to fetch dashboard teams:", error);
+        if (isMounted) setTeams([]);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchTeams()
+      .then((result) => {
+        if (active && Array.isArray(result)) setTeams(result);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const canManageMeetings =
     role === "Office Bearer" || role === "Faculty" || role === "Team Lead";
   const isOBOrFaculty = role === "Office Bearer" || role === "Faculty";
@@ -288,7 +313,7 @@ export default function Dashboard({
     .filter((task) => task.status === "In Progress")
     .sort((a, b) => (a.dueDate || "").localeCompare(b.dueDate || ""))[0];
   const leadTeam = isTeamLead
-    ? teams.find((team) => team.id === user?.teams?.[0]?.teamId)
+    ? teams.find((team) => team.leads?.some((lead) => lead.id === user?.id))
     : null;
   const myTeamTasks = tasks.filter((task) => task.teamId === leadTeam?.id);
   const currentTask = myTeamTasks
@@ -309,13 +334,6 @@ export default function Dashboard({
   const pastMine = meetingList
     .filter(isPastMeeting)
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  const pendingMom = canManageMeetings
-    ? meetingList.filter(
-        (meeting) =>
-          isPastMeeting(meeting) &&
-          !(meeting.momUrl || meeting.mom || meeting.momUploaded),
-      )
-    : [];
   const coreTeams = teams.filter((team) => team.type === "core");
   const subClubs = teams.filter((team) => team.type === "subclub");
   const greetingName = user?.name || "there";
@@ -511,6 +529,8 @@ export default function Dashboard({
             onUpdateMom={(meeting, value) =>
               onUpdateEventMom?.(meeting.id, value)
             }
+            onDeleteMeeting={(meeting) => onDeleteMeeting?.(meeting)}
+            canDeleteMeeting={canDeleteMeeting}
             canCreate={canCreateMeeting}
             canEdit={canManageMeetings}
           />
@@ -600,34 +620,6 @@ export default function Dashboard({
                 ))
               ) : (
                 <p className="dashboard-empty">No tasks added yet.</p>
-              )}
-            </div>
-          </section>
-        )}
-
-        {canManageMeetings && (
-          <section className="panel mom-panel">
-            <div className="panel-heading">
-              <div>
-                <span className="minimal-kicker">MEETING DOCUMENTATION</span>
-                <h2>Add MOM for Meetings</h2>
-              </div>
-            </div>
-            <div className="mom-list">
-              {pendingMom.length ? (
-                pendingMom.map((meeting) => (
-                  <MeetingCard
-                    key={meeting.id}
-                    meeting={meeting}
-                    onUpdateMom={(item, value) =>
-                      onUpdateEventMom?.(item.id, value)
-                    }
-                  />
-                ))
-              ) : (
-                <p className="dashboard-empty">
-                  All meetings have their MOM uploaded.
-                </p>
               )}
             </div>
           </section>

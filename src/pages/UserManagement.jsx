@@ -17,6 +17,7 @@ import {
 import { apiFetch } from "../services/apiClient";
 import { getCurrentUser } from "../services/authService";
 import "./UserManagement.css";
+import TeamManagement from "../components/dashboard/TeamManagement";
 
 const ROLE_OPTIONS = [
   { value: "faculty", label: "Faculty" },
@@ -520,6 +521,12 @@ export default function UserManagement({ theme = "light" }) {
           {!isFaculty && currentUser && " · View only access"}
         </div>
       </section>
+
+      <TeamManagement
+        teams={teams}
+        isFaculty={isFaculty}
+        onRefresh={loadData}
+      />
 
       {showModal && (
         <div
