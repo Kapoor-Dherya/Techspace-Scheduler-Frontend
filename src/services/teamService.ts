@@ -10,8 +10,15 @@ import { apiFetch } from "./apiClient";
 
 /** Minimal representation of a backend team. */
 export interface Team {
-  id: string; // UUID
-  name: string; // e.g. "Core Team", "Web Dev"
+  id: string;
+  name: string;
+  type: string;
+  description: string | null;
+  leads: {
+    id: string;
+    name: string;
+  }[];
+  memberCount: number;
 }
 
 let cachedTeams: Team[] | null = null;
@@ -21,8 +28,14 @@ let teamIdToClubId: Record<string, string> = {};
 /** Fetch teams from the backend (or return cached copy). */
 export async function fetchTeams(): Promise<Team[]> {
   if (cachedTeams) return cachedTeams;
-  const data = await apiFetch<{ items: Team[] }>("/api/v1/teams");
-  cachedTeams = data.items;
+  const data = await apiFetch<{
+    items?: Team[];
+    data?: {
+      items: Team[];
+    };
+  }>("/api/v1/teams");
+
+  cachedTeams = data.data?.items ?? data.items ?? [];
   // Build lookup tables.
   clubIdToTeamId = {};
   teamIdToClubId = {};
@@ -32,18 +45,25 @@ export async function fetchTeams(): Promise<Team[]> {
     teamIdToClubId[team.id] = normalized;
 
     // Handle common alias variations between UI static ids and backend names
-    if (normalized === 'tech-team' || normalized === 'core-team') {
-      clubIdToTeamId['core-team'] = team.id;
-      teamIdToClubId[team.id] = 'core-team';
-    } else if (normalized === 'design-club' || normalized === 'design') {
-      clubIdToTeamId['design'] = team.id;
-      teamIdToClubId[team.id] = 'design';
-    } else if (normalized === 'operations-club' || normalized === 'operations') {
-      clubIdToTeamId['operations'] = team.id;
-      teamIdToClubId[team.id] = 'operations';
-    } else if (normalized === 'web-dev' || normalized === 'web-development' || normalized === 'webdev') {
-      clubIdToTeamId['web-dev'] = team.id;
-      teamIdToClubId[team.id] = 'web-dev';
+    if (normalized === "tech-team" || normalized === "core-team") {
+      clubIdToTeamId["core-team"] = team.id;
+      teamIdToClubId[team.id] = "core-team";
+    } else if (normalized === "design-club" || normalized === "design") {
+      clubIdToTeamId["design"] = team.id;
+      teamIdToClubId[team.id] = "design";
+    } else if (
+      normalized === "operations-club" ||
+      normalized === "operations"
+    ) {
+      clubIdToTeamId["operations"] = team.id;
+      teamIdToClubId[team.id] = "operations";
+    } else if (
+      normalized === "web-dev" ||
+      normalized === "web-development" ||
+      normalized === "webdev"
+    ) {
+      clubIdToTeamId["web-dev"] = team.id;
+      teamIdToClubId[team.id] = "web-dev";
     }
   });
   return cachedTeams;

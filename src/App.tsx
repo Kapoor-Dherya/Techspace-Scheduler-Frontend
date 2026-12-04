@@ -20,7 +20,6 @@ import {
 import {
   CLUBS,
   INITIAL_ANNOUNCEMENTS,
-  INITIAL_EVENTS,
   INITIAL_GHOST_RANGES,
 } from "./data/mockEvents";
 import { THEME_TOKENS } from "./theme/calendarTheme";
@@ -83,7 +82,6 @@ import { LumaSpin } from "./components/ui/luma-spin";
 import { SpringSegmentedControl } from "./components/ui/SpringSegmentedControl";
 import { getCurrentUser, logout, type AuthUser } from "./services/authService";
 import { getAuthToken } from "./services/apiClient";
-import { users } from "./data/dashboardData";
 function formatDateKey(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -330,14 +328,14 @@ export function App() {
           ? "Team Lead"
           : "Member";
 
-  const dashboardUserKey: keyof typeof users = dashboardRole;
-
   const dashboardUser = {
-    ...users[dashboardUserKey],
-    name: currentUser.name,
+    id: authUser?.id,
+    name: authUser?.name,
+    role: dashboardRole,
+    teams: authUser?.teams ?? [],
   };
 
-  const [events, setEvents] = useState<CalendarEvent[]>(INITIAL_EVENTS);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
 
   const dashboardMeetings = useMemo(() => {
     return events.map((event) => {
@@ -471,8 +469,8 @@ export function App() {
 
     let isMounted = true;
     // Load a broad date range so Dashboard can show past and upcoming meetings.
-    const startDate = addDays(todayDateKey, -730);
-    const endDate = addDays(todayDateKey, 1095);
+    const startDate = addDays(todayDateKey, -30);
+    const endDate = addDays(todayDateKey, 90);
 
     fetchMeetings(startDate, endDate)
       .then((backendMeetings) => {
@@ -1001,7 +999,6 @@ export function App() {
       }),
     );
   };
-
 
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === "light" ? "dark" : "light"));
@@ -1589,6 +1586,13 @@ export function App() {
                 onOpenAdminModal={openDashboardAdminModal}
                 onEditMeeting={handleEditDashboardMeeting}
                 onUpdateEventMom={handleUpdateEventMom}
+                onDeleteMeeting={(meeting: { id: string }) =>
+                  void handleDeleteEvent(meeting.id)
+                }
+                canDeleteMeeting={(meeting: { id: string }) => {
+                  const event = events.find((ev) => ev.id === meeting.id);
+                  return Boolean(event && canCancelMeeting(currentUser, event));
+                }}
                 canCreateMeeting={canAccessAdminControls(currentUser)}
                 canPublishAnnouncement={canPublishAnnouncement(currentUser)}
                 announcements={announcements}
