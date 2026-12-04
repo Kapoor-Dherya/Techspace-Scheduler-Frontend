@@ -134,8 +134,8 @@ function MeetingCard({
         {canDelete && (
           <button
             className="icon-action"
-            title="Delete meeting"
-            onClick={() => onDelete(meeting)}
+            title="Delete meeting permanently"
+            onClick={() => onDelete?.(meeting)}
           >
             <Trash2 size={15} />
           </button>

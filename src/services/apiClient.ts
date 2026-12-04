@@ -46,7 +46,12 @@ export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const base = (import.meta.env?.VITE_API_BASE_URL as string | undefined) ?? "";
+  const base =
+    ((import.meta.env?.VITE_API_BASE_URL as string | undefined) ??
+      ((globalThis as any).process?.env?.VITE_API_BASE_URL as
+        | string
+        | undefined)) ??
+    "";
 
   const url = `${base}${path}`;
   const headers = new Headers(init.headers);

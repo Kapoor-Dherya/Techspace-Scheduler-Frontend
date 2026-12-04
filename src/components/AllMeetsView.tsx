@@ -42,9 +42,9 @@ import {
 } from '../utils/dateUtils';
 import {
   canAccessAdminControls,
-  canCancelMeeting,
   canEditMeeting,
   canManageMom,
+  canPermanentlyDeleteMeeting,
 } from '../utils/permissions';
 
 export type AllMeetsTab = 'past' | 'today' | 'upcoming';
@@ -606,7 +606,8 @@ export const AllMeetsView: React.FC<AllMeetsViewProps> = ({
         </div>
 
         {/* Bottom Admin Actions */}
-        {(canEditMeeting(currentUser, ev) || canCancelMeeting(currentUser, ev)) && (
+        {(canEditMeeting(currentUser, ev) ||
+          canPermanentlyDeleteMeeting(currentUser)) && (
           <div
             className="mt-4 pt-3 border-t flex items-center justify-end gap-1.5"
             style={{ borderColor: palette.gridLine }}
@@ -625,13 +626,14 @@ export const AllMeetsView: React.FC<AllMeetsViewProps> = ({
                 <span>Edit</span>
               </button>
             )}
-            {canCancelMeeting(currentUser, ev) && (
+            {canPermanentlyDeleteMeeting(currentUser) && (
               <button
                 type="button"
                 onClick={() => {
                   onDeleteEvent(ev.id);
                   setSelectedEventId(null);
                 }}
+                title="Delete meeting permanently"
                 className="ts-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer"
                 style={{
                   color: palette.mandatoryBadgeText,
@@ -639,7 +641,7 @@ export const AllMeetsView: React.FC<AllMeetsViewProps> = ({
                 }}
               >
                 <Trash2 className="w-3 h-3" />
-                <span>Cancel</span>
+                <span>Delete</span>
               </button>
             )}
           </div>
