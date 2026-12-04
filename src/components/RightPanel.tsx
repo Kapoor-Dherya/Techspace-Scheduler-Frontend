@@ -30,10 +30,10 @@ import {
 } from '../utils/dateUtils';
 import {
   canAccessAdminControls,
-  canCancelMeeting,
   canEditMeeting,
   canManageGhostRange,
   canManageMom,
+  canPermanentlyDeleteMeeting,
   canPublishAnnouncement,
   canViewPrivateDetails,
   ROLE_LABELS,
@@ -402,11 +402,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       <span>Edit</span>
                     </button>
                   )}
-                  {canCancelMeeting(currentUser, selectedEvent) && (
+                  {canPermanentlyDeleteMeeting(currentUser) && (
                     <button
                       type="button"
                       onClick={() => onDeleteEvent(selectedEvent.id)}
-                      title="Cancel meeting"
+                      title="Delete meeting permanently"
                       className="ts-btn inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer"
                       style={{
                         color: palette.mandatoryBadgeText,
@@ -414,7 +414,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       }}
                     >
                       <Trash2 className="w-3 h-3" />
-                      <span>Cancel</span>
+                      <span>Delete</span>
                     </button>
                   )}
                 </div>

@@ -98,7 +98,7 @@ export class ApiServiceError extends Error {
 const API_BASE_URL =
   (typeof import.meta !== "undefined" && (import.meta as any).env
     ? ((import.meta as any).env.VITE_API_BASE_URL as string | undefined)
-    : undefined
+    : (globalThis as any).process?.env?.VITE_API_BASE_URL
   )?.trim() ?? "";
 
 export const isBackendConfigured = Boolean(API_BASE_URL);
@@ -141,6 +141,11 @@ function normalizeToValidClubId(idOrName: string | undefined): ClubId {
   if (normalized.includes("operat")) return "operations";
   if (normalized.includes("announc")) return "announcements";
   return "core-team";
+}
+
+function isCancelledStatus(status?: string): boolean {
+  const normalized = status?.trim().toLowerCase();
+  return normalized === "cancelled" || normalized === "canceled";
 }
 
 function mapBackendMeetingToCalendarEvent(m: BackendMeeting): CalendarEvent {
@@ -199,7 +204,9 @@ export async function fetchMeetings(
     const res = await apiFetch<{ items: BackendMeeting[] }>(
       `/api/v1/meetings?from=${from}&to=${to}&status=all`,
     );
-    return (res.items || []).map(mapBackendMeetingToCalendarEvent);
+    return (res.items || [])
+      .filter((m) => !isCancelledStatus(m.status))
+      .map(mapBackendMeetingToCalendarEvent);
   }
 
   // Chunk requests into ≤60 day windows if range exceeds 60 days
@@ -215,6 +222,7 @@ export async function fetchMeetings(
       `/api/v1/meetings?from=${currentStart}&to=${chunkEnd}&status=all`,
     );
     for (const m of res.items || []) {
+      if (isCancelledStatus(m.status)) continue;
       if (!seenIds.has(m.id)) {
         seenIds.add(m.id);
         allMeetings.push(m);

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -38,15 +38,15 @@ import {
   canAccessAdminControls,
   canPublishAnnouncement,
   canDeleteAnnouncement,
-  canCancelMeeting,
   canEditMeeting,
   canManageGhostRange,
   canManageMom,
+  canPermanentlyDeleteMeeting,
   canViewPrivateDetails,
 } from "./utils/permissions";
+import { executeMeetingDelete } from "./utils/meetingActions";
 import {
   addDeduplicatedNotification,
-  cancelMeeting,
   CreateAnnouncementPayload,
   createGhostRangeDemo,
   CreateGhostRangePayload,
@@ -336,6 +336,8 @@ export function App() {
   };
 
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const inFlightMeetingIdsRef = useRef<Set<string>>(new Set());
+  const removedMeetingIdsRef = useRef<Set<string>>(new Set());
 
   const dashboardMeetings = useMemo(() => {
     return events.map((event) => {
@@ -475,7 +477,11 @@ export function App() {
     fetchMeetings(startDate, endDate)
       .then((backendMeetings) => {
         if (isMounted) {
-          setEvents(backendMeetings);
+          setEvents(
+            backendMeetings.filter(
+              (ev) => !removedMeetingIdsRef.current.has(ev.id),
+            ),
+          );
         }
       })
       .catch((err) => {
@@ -904,16 +910,23 @@ export function App() {
     );
   };
 
-  const handleDeleteEvent = async (eventId: string) => {
-    const target = events.find((ev) => ev.id === eventId);
-    if (!target || !canCancelMeeting(currentUser, target)) return;
-
-    await cancelMeeting(eventId, events, currentUser);
+  const removeEventFromState = (eventId: string) => {
+    removedMeetingIdsRef.current.add(eventId);
     setEvents((prev) => prev.filter((ev) => ev.id !== eventId));
     if (selectedEventId === eventId) {
       setSelectedEventId(null);
     }
-    setToastMessage(`Meeting "${target.title}" cancelled.`);
+  };
+
+  const handleDeleteEvent = async (eventId: string) => {
+    await executeMeetingDelete({
+      eventId,
+      events,
+      currentUser,
+      inFlightIds: inFlightMeetingIdsRef.current,
+      onSuccessRemove: removeEventFromState,
+      onToast: setToastMessage,
+    });
   };
 
   const handleSubmitGhostRange = async (
@@ -1589,10 +1602,9 @@ export function App() {
                 onDeleteMeeting={(meeting: { id: string }) =>
                   void handleDeleteEvent(meeting.id)
                 }
-                canDeleteMeeting={(meeting: { id: string }) => {
-                  const event = events.find((ev) => ev.id === meeting.id);
-                  return Boolean(event && canCancelMeeting(currentUser, event));
-                }}
+                canDeleteMeeting={() =>
+                  canPermanentlyDeleteMeeting(currentUser)
+                }
                 canCreateMeeting={canAccessAdminControls(currentUser)}
                 canPublishAnnouncement={canPublishAnnouncement(currentUser)}
                 announcements={announcements}
