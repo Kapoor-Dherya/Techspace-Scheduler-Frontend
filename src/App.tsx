@@ -538,8 +538,8 @@ export function App() {
     let isMounted = true;
     void loadTeams();
 
-    loadMeetings().catch((err) => {
-      if (isMounted) {
+
+main
         console.error("Failed to fetch meetings from backend:", err);
       }
     });
