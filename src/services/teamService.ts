@@ -102,6 +102,34 @@ export async function getTeamIdForClub(clubId: string): Promise<string> {
   return teamId;
 }
 
+export interface TeamMember {
+  id: string;
+  name: string;
+  position: "lead" | "colead" | "member";
+}
+
+export async function fetchTeamDetails(teamId: string) {
+  const result = await apiFetch<any>(`/api/v1/teams/${teamId}`);
+  return result?.data?.team ?? result?.data ?? result?.team ?? result;
+}
+
+export async function addOrUpdateTeamMember(
+  teamId: string,
+  userId: string,
+  position: TeamMember["position"],
+) {
+  return apiFetch(`/api/v1/teams/${teamId}/members/${userId}`, {
+    method: "PUT",
+    body: JSON.stringify({ position }),
+  });
+}
+
+export async function removeTeamMember(teamId: string, userId: string) {
+  return apiFetch(`/api/v1/teams/${teamId}/members/${userId}`, {
+    method: "DELETE",
+  });
+}
+
 /** Convert a backend team UUID back to the frontend ClubId (if known). */
 export function mapTeamIdToClubId(teamId: string): string | undefined {
   return teamIdToClubId[teamId];

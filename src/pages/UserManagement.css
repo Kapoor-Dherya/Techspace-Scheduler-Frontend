@@ -1098,3 +1098,256 @@
     flex-shrink: 0;
   }
 }
+
+.um-success {
+  color: #16794b;
+  background: #eaf8f0;
+  border: 1px solid #b8e6ca;
+}
+
+.um-delete {
+  color: #d93636 !important;
+}
+
+.um-team-position {
+  min-width: 105px;
+  cursor: pointer;
+}
+
+.um-panel-heading .um-primary-btn {
+  margin-left: auto;
+}
+
+/* TEAM LEAD MEMBER MANAGEMENT POLISH */
+.um-page .um-team-position {
+  width: 132px;
+  min-width: 132px;
+  padding: 9px 11px;
+  border: 1px solid #e9dfd4;
+  border-radius: 7px;
+  background: #fffdfa;
+  color: #49433e;
+  font: 11px "DM Sans", sans-serif;
+  cursor: pointer;
+  outline: none;
+}
+.um-page .um-team-position:focus {
+  border-color: #e64b4b;
+  box-shadow: 0 0 0 3px #e64b4b15;
+}
+.um-page .um-team-position:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.um-page .um-actions .um-delete {
+  color: #d93636;
+}
+.um-page .um-actions .um-delete:hover {
+  color: #d93636;
+  border-color: #d93636;
+  background: #fff0f0;
+}
+
+/* ADD MEMBER MODAL */
+.um-add-member-modal {
+  max-width: 450px;
+}
+.um-add-member-fields {
+  display: grid;
+  gap: 19px;
+  margin: 5px 0 22px;
+}
+.um-add-member-fields label {
+  display: grid;
+  gap: 8px;
+  color: #435771;
+  font-size: 11px;
+  font-weight: 700;
+}
+.um-add-member-fields label > span {
+  font-size: 11px;
+}
+.um-add-member-fields select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 13px;
+  border: 1px solid #e4eaf1;
+  border-radius: 7px;
+  background: #fff;
+  color: #292725;
+  font: 11px "DM Sans", sans-serif;
+  outline: none;
+}
+.um-add-member-fields select:focus {
+  border-color: #e64b4b;
+  box-shadow: 0 0 0 3px #e64b4b15;
+}
+.um-add-member-fields select:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.um-add-member-fields small {
+  color: #91877e;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+/* POSITION CONFIRMATION */
+.um-confirm-modal {
+  max-width: 430px;
+}
+.um-position-change {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  padding: 18px;
+  margin: 15px 0;
+  border: 1px solid #eee8e1;
+  border-radius: 9px;
+  background: #faf7f3;
+  font-size: 12px;
+}
+.um-position-change > span:first-child {
+  color: #817a73;
+}
+.um-position-change strong {
+  color: #e64b4b;
+  font-weight: 700;
+}
+.um-position-arrow {
+  color: #a49a90;
+  font-size: 17px;
+}
+.um-confirm-note {
+  margin: 0 0 18px;
+  color: #91877e;
+  font-size: 10px;
+  line-height: 1.55;
+}
+.um-page .um-modal-actions button:disabled,
+.um-page .um-close:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* DARK MODE */
+.um-page.dashboard-dark .um-add-member-fields label {
+  color: #d5d0cb;
+}
+.um-page.dashboard-dark .um-add-member-fields select,
+.um-page.dashboard-dark .um-team-position {
+  background: #29292f;
+  border-color: #424249;
+  color: #eee;
+}
+.um-page.dashboard-dark .um-position-change {
+  background: #29292f;
+  border-color: #424249;
+}
+.um-page.dashboard-dark .um-position-change > span:first-child,
+.um-page.dashboard-dark .um-confirm-note,
+.um-page.dashboard-dark .um-add-member-fields small {
+  color: #a5a1a0;
+}
+.um-page.dashboard-dark .um-add-member-fields select:focus,
+.um-page.dashboard-dark .um-team-position:focus {
+  border-color: #e64b4b;
+}
+@media (max-width: 480px) {
+  .um-position-change {
+    gap: 9px;
+    padding: 14px 9px;
+  }
+  .um-page .um-team-position {
+    width: 116px;
+    min-width: 116px;
+  }
+}
+
+
+/* POSITION CELL WITH EXPLICIT EDIT ACTION */
+.um-position-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.um-position-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: #f3f1ee;
+  color: #625b54;
+  font-size: 11px;
+  font-weight: 600;
+}
+.um-position-label.lead { background: #fff1d8; color: #95600b; }
+.um-position-label.colead { background: #e9f0ff; color: #3c5f9c; }
+.um-edit-position {
+  width: auto;
+  min-width: 58px;
+  height: 29px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid #e8e1d9;
+  border-radius: 6px;
+  background: #fffdfa;
+  color: #746b62;
+  font: 600 10px "DM Sans", sans-serif;
+  cursor: pointer;
+  transition: .18s ease;
+}
+.um-edit-position:hover { border-color: #e64b4b; color: #e64b4b; background: #fff8f7; }
+.um-edit-position:disabled { opacity: .5; cursor: not-allowed; }
+.um-position-editor-modal { max-width: 420px; }
+.um-dark .um-position-label { background: #38383f; color: #d6d2cd; }
+.um-dark .um-position-label.lead { background: #493b26; color: #f0c477; }
+.um-dark .um-position-label.colead { background: #29384f; color: #a9c4f5; }
+.um-dark .um-edit-position { border-color: #424249; color: #c5c0ba; }
+.um-dark .um-edit-position:hover { border-color: #e64b4b; color: #ff8585; background: #392b2c; }
+@media (max-width: 480px) {
+  .um-position-cell { gap: 7px; flex-wrap: wrap; }
+}
+
+/* Keep the text Edit action aligned with the icon-only Remove action. */
+.um-page .um-actions .um-edit-position {
+  width: auto;
+  min-width: 58px;
+  height: 29px;
+  display: inline-flex;
+  padding: 0 9px;
+}
+.um-page .um-actions .um-edit-position:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+/* Team Members Table Alignment */
+.um-team-members-table {
+  width: 100%;
+  /* Keep original automatic column widths */
+  table-layout: auto;
+}
+
+/* Actions column - slightly right aligned */
+.um-team-members-table th:last-child {
+  text-align: center;
+}
+
+.um-team-members-table td:last-child {
+  text-align: center;
+}
+
+.um-team-members-table .um-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding-left: 35px;
+}
