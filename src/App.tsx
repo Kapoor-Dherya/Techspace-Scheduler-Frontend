@@ -42,6 +42,7 @@ import {
   canEditMeeting,
   canManageGhostRange,
   canManageMom,
+  canManageUsers,
   canPermanentlyDeleteMeeting,
   canViewPrivateDetails,
 } from "./utils/permissions";
@@ -58,9 +59,7 @@ import {
   fetchMeetings,
   isBackendConfigured,
   publishAnnouncement,
-  publishAnnouncementDemo,
   removeGhostRangeDemo,
-  updateAnnouncement,
   updateGhostRangeDemo,
   updateMeeting,
 } from "./services/calendarService";
@@ -92,15 +91,7 @@ import {
   getEventTeamLabel,
   matchesMeetingCategoryFilter,
 } from "./utils/meetingFilters";
-function formatDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
 import UserManagement from "./pages/UserManagement";
-import { canManageUsers } from "./utils/permissions";
 
 function BackgroundDecor({ theme }: { theme: ThemeMode }) {
   const isDark = theme === "dark";
@@ -147,7 +138,7 @@ function BackgroundDecor({ theme }: { theme: ThemeMode }) {
         viewBox="0 0 24 24"
         fill="currentColor"
       >
-        <path d="M12 2L14.2 9.8L22 12L14.2 14.2L12 22L9.8 14.2L2 12L9.8 9.8L12 2Z" />
+        <path d="M12 2L14.2 9.8L22 12L14.2 14.2L12 22L9.8 14.2L12 2L9.8 9.8L12 2Z" />
       </svg>
       <svg
         className={`absolute top-[74px] right-[11%] w-3.5 h-3.5 ${sparkleClass}`}
@@ -285,6 +276,7 @@ export function App() {
       );
     };
   }, []);
+
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
   const [activeNav, setActiveNav] = useState<NavSection>(() => {
     const savedPage = sessionStorage.getItem("techspace-active-page");
@@ -293,6 +285,7 @@ export function App() {
       ? savedPage
       : "dashboard";
   });
+
   useEffect(() => {
     sessionStorage.setItem("techspace-active-page", activeNav);
   }, [activeNav]);
@@ -538,8 +531,8 @@ export function App() {
     let isMounted = true;
     void loadTeams();
 
-
-main
+    loadMeetings().catch((err) => {
+      if (isMounted) {
         console.error("Failed to fetch meetings from backend:", err);
       }
     });
