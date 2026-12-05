@@ -28,7 +28,7 @@ import {
 } from "../types/calendar";
 import { CLUB_THEME_TOKENS, ThemePalette } from "../theme/calendarTheme";
 import { formatTimeRange } from "../utils/dateUtils";
-import { canAccessAdminControls, ROLE_LABELS } from "../utils/permissions";
+import { canViewAlerts, ROLE_LABELS } from "../utils/permissions";
 import { KeyRound, Eye, EyeOff } from "lucide-react";
 import { apiFetch } from "../services/apiClient";
 
@@ -50,6 +50,7 @@ export interface NavRailProps {
   onSelectEventFromHeader: (event: CalendarEvent) => void;
   onOpenNotificationDate?: (dateKey: string) => void;
   onLogout: () => void;
+  initialBellOpen?: boolean;
 }
 
 const RAIL_ITEMS: {
@@ -81,12 +82,20 @@ export const NavRail: React.FC<NavRailProps> = ({
   onSelectEventFromHeader,
   onOpenNotificationDate,
   onLogout,
+  initialBellOpen = false,
 }) => {
   const visibleRailItems = RAIL_ITEMS.filter(
-    (item) => item.id !== "users" || currentUser.role === "faculty",
+    (item) =>
+      item.id !== "users" ||
+      currentUser.role === "faculty" ||
+      currentUser.role === "team_lead",
+  ).map((item) =>
+    item.id === "users" && currentUser.role === "team_lead"
+      ? { ...item, label: "Team Members Portal" }
+      : item,
   );
   const [openPopover, setOpenPopover] = useState<"bell" | "profile" | null>(
-    null,
+    initialBellOpen ? "bell" : null,
   );
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -104,7 +113,7 @@ export const NavRail: React.FC<NavRailProps> = ({
   const expandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const collapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isAdmin = canAccessAdminControls(currentUser);
+  const canSeeAlerts = canViewAlerts(currentUser);
   const isDark = theme === "dark";
 
   const handleMouseEnter = () => {
@@ -162,10 +171,10 @@ export const NavRail: React.FC<NavRailProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isAdmin && openPopover === "bell") {
+    if (!canSeeAlerts && openPopover === "bell") {
       setOpenPopover(null);
     }
-  }, [isAdmin, openPopover]);
+  }, [canSeeAlerts, openPopover]);
 
   const visibleAnnouncements = announcements.filter(
     (a) => !dismissedAnnouncementIds.includes(a.id),
@@ -289,7 +298,7 @@ export const NavRail: React.FC<NavRailProps> = ({
 
         {/* Bottom: Migrated Controls (Bell, Theme, Profile / Account) */}
         <div className="flex flex-col items-center gap-2 w-full">
-          {isAdmin && (
+          {canSeeAlerts && (
             <button
               type="button"
               onClick={() =>
@@ -505,8 +514,8 @@ export const NavRail: React.FC<NavRailProps> = ({
           );
         })}
 
-        {/* Mobile Bell Button (Admin only) */}
-        {isAdmin && (
+        {/* Mobile Bell Button */}
+        {canSeeAlerts && (
           <button
             type="button"
             onClick={() =>
@@ -594,7 +603,7 @@ export const NavRail: React.FC<NavRailProps> = ({
       </nav>
 
       {/* Popover: Notifications, Announcements & Today's Schedule */}
-      {isAdmin && openPopover === "bell" && (
+      {canSeeAlerts && openPopover === "bell" && (
         <div
           className={`ts-popover-enter fixed md:absolute top-[68px] md:top-auto right-3 md:right-auto md:bottom-2 ${
             isExpanded ? "md:left-[228px]" : "md:left-[68px]"
@@ -653,18 +662,44 @@ export const NavRail: React.FC<NavRailProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <span
-                            className="inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.06em] uppercase"
-                            style={{ color: annTokens.kickerText }}
-                          >
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className="w-1.5 h-1.5 rounded-full shrink-0"
-                              style={{ backgroundColor: annTokens.dot }}
-                            />
-                            <span>
-                              {annClub?.shortLabel ?? "ANNOUNCEMENTS"}
+                              className="inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.06em] uppercase"
+                              style={{ color: annTokens.kickerText }}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: annTokens.dot }}
+                              />
+                              <span>{ann.teamName || "Society-wide"}</span>
                             </span>
-                          </span>
+                            {ann.priority === "urgent" && (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-[0.04em]"
+                                style={{
+                                  backgroundColor: isDark
+                                    ? "rgba(239, 68, 68, 0.2)"
+                                    : "rgba(239, 68, 68, 0.12)",
+                                  color: isDark ? "#FCA5A5" : "#DC2626",
+                                }}
+                              >
+                                Urgent
+                              </span>
+                            )}
+                            {ann.isPinned && (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-[0.04em]"
+                                style={{
+                                  backgroundColor: isDark
+                                    ? "rgba(245, 158, 11, 0.2)"
+                                    : "rgba(245, 158, 11, 0.12)",
+                                  color: isDark ? "#FCD34D" : "#B45309",
+                                }}
+                              >
+                                Pinned
+                              </span>
+                            )}
+                          </div>
                           <p
                             className="text-[12.5px] font-bold leading-snug mt-0.5"
                             style={{ color: palette.textPrimary }}

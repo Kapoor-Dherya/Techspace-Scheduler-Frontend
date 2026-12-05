@@ -30,14 +30,15 @@ import {
 } from '../utils/dateUtils';
 import {
   canAccessAdminControls,
-  canCancelMeeting,
   canEditMeeting,
   canManageGhostRange,
   canManageMom,
+  canPermanentlyDeleteMeeting,
   canPublishAnnouncement,
   canViewPrivateDetails,
   ROLE_LABELS,
 } from '../utils/permissions';
+import { getEventTeamLabel } from '../utils/meetingFilters';
 
 interface RightPanelProps {
   theme: ThemeMode;
@@ -169,7 +170,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     color: CLUB_THEME_TOKENS[theme][selectedEvent.clubId].kickerText,
                   }}
                 >
-                  {clubMap.get(selectedEvent.clubId)?.shortLabel}
+                  {getEventTeamLabel(selectedEvent, clubMap.get(selectedEvent.clubId)?.shortLabel)}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span
@@ -402,11 +403,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       <span>Edit</span>
                     </button>
                   )}
-                  {canCancelMeeting(currentUser, selectedEvent) && (
+                  {canPermanentlyDeleteMeeting(currentUser) && (
                     <button
                       type="button"
                       onClick={() => onDeleteEvent(selectedEvent.id)}
-                      title="Cancel meeting"
+                      title="Delete meeting permanently"
                       className="ts-btn inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer"
                       style={{
                         color: palette.mandatoryBadgeText,
@@ -414,7 +415,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       }}
                     >
                       <Trash2 className="w-3 h-3" />
-                      <span>Cancel</span>
+                      <span>Delete</span>
                     </button>
                   )}
                 </div>
@@ -517,7 +518,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                         className="text-[10.5px] font-bold tracking-[0.06em] uppercase"
                         style={{ color: clubTokens.kickerText }}
                       >
-                        {club?.shortLabel}
+                        {getEventTeamLabel(ev, club?.shortLabel)}
                       </span>
                       <span
                         className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold"

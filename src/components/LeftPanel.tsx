@@ -8,12 +8,13 @@ import {
 } from "lucide-react";
 import {
   CalendarEvent,
-  ClubId,
   ClubInfo,
   GhostRange,
+  MeetingFilterCategory,
   ThemeMode,
 } from "../types/calendar";
 import { CLUB_THEME_TOKENS, ThemePalette } from "../theme/calendarTheme";
+import { REGULAR_MEETING_FILTERS } from "../utils/meetingFilters";
 import {
   formatMonthYearLabel,
   formatSelectedDayFull,
@@ -35,9 +36,8 @@ interface LeftPanelProps {
   ghostRanges: GhostRange[];
   selectedDateMeetingCount: number;
   clubs: ClubInfo[];
-  activeClubFilter?: ClubId | "all";
-  selectedClubFilters?: ClubId[];
-  onSelectClubFilter: (clubId: ClubId | "all") => void;
+  activeMeetingFilter?: MeetingFilterCategory;
+  onSelectMeetingFilter: (filter: MeetingFilterCategory) => void;
 }
 
 const MINI_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -55,31 +55,24 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   events,
   ghostRanges,
   selectedDateMeetingCount,
-  clubs,
-  activeClubFilter = "all",
-  selectedClubFilters,
-  onSelectClubFilter,
+  clubs: _clubs,
+  activeMeetingFilter = "all",
+  onSelectMeetingFilter,
 }) => {
   const [filtersExpanded, setFiltersExpanded] = useState(true);
 
-  const isAllSelected =
-    selectedClubFilters !== undefined
-      ? selectedClubFilters.length === 0 ||
-        selectedClubFilters.length === clubs.length
-      : activeClubFilter === "all";
-
-  const isClubSelected = (clubId: ClubId) => {
-    if (selectedClubFilters !== undefined) {
-      return !isAllSelected && selectedClubFilters.includes(clubId);
-    }
-    return activeClubFilter === clubId;
+  const FILTER_DOT_COLORS: Record<MeetingFilterCategory, string> = {
+    all: palette.accentBg,
+    core: CLUB_THEME_TOKENS[theme]["core-team"].dot,
+    subclub: CLUB_THEME_TOKENS[theme]["web-dev"].dot,
+    management: CLUB_THEME_TOKENS[theme]["operations"].dot,
   };
 
   const miniDays = getMonthGridDays(miniYear, miniMonthIndex);
 
   // Group events by dateKey for density, busyness, and true time-clash detection
   const dayEventsMap = new Map<string, CalendarEvent[]>();
-  const dateClubDotsMap = new Map<string, ClubId[]>();
+  const dateClubDotsMap = new Map<string, string[]>();
   for (const ev of events) {
     const list = dayEventsMap.get(ev.date) ?? [];
     list.push(ev);
@@ -297,7 +290,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                 color: palette.textPrimary,
               }}
             >
-              <span>{clubs.length}</span>
+              <span>{REGULAR_MEETING_FILTERS.length}</span>
               <ChevronDown
                 className={`w-3 h-3 transition-transform duration-150 ${
                   filtersExpanded ? "" : "-rotate-90"
@@ -307,80 +300,31 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           </div>
 
           {filtersExpanded && (
-            <div className="mt-3 space-y-2">
-              {/* All Clubs Row */}
-              <button
-                type="button"
-                onClick={() => onSelectClubFilter("all")}
-                className="ts-filter-row w-full flex items-center justify-between px-2.5 py-1.5 sm:py-2 xl:py-2.5 rounded-[9px] sm:rounded-[11px] border text-left cursor-pointer"
-                style={{
-                  background: isAllSelected
-                    ? palette.accentSoftBg
-                    : palette.surfaceElevated,
-                  borderColor: isAllSelected
-                    ? palette.accentSoftBorder
-                    : palette.border,
-                }}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: isDark
-                        ? palette.textMuted
-                        : palette.accentBg,
-                    }}
-                  />
-                  <span
-                    className="text-[12.5px] font-semibold truncate"
-                    style={{ color: palette.textPrimary }}
-                  >
-                    All Clubs
-                  </span>
-                </span>
-                <span
-                  className="w-[18px] h-[18px] rounded-[5px] flex items-center justify-center shrink-0 border transition-colors"
-                  style={{
-                    backgroundColor: isAllSelected
-                      ? palette.accentBg
-                      : "transparent",
-                    borderColor: isAllSelected
-                      ? palette.accentBg
-                      : palette.border,
-                    color: palette.accentText,
-                  }}
-                >
-                  {isAllSelected && (
-                    <Check className="w-3 h-3" strokeWidth={3} />
-                  )}
-                </span>
-              </button>
-
-              {/* Individual Club Filter Rows */}
-              {clubs.map((club) => {
-                const isSelected = isClubSelected(club.id);
-                const clubTokens =
-                  CLUB_THEME_TOKENS[theme]?.[club.id] ??
-                  CLUB_THEME_TOKENS[theme]?.["core-team"];
+            <div className="mt-3 space-y-2" role="radiogroup" aria-label="Meeting category filters">
+              {REGULAR_MEETING_FILTERS.map((filterOption) => {
+                const isSelected = activeMeetingFilter === filterOption.id;
+                const dotColor = FILTER_DOT_COLORS[filterOption.id];
                 return (
                   <button
-                    key={club.id}
+                    key={filterOption.id}
                     type="button"
-                    onClick={() => onSelectClubFilter(club.id)}
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => onSelectMeetingFilter(filterOption.id)}
                     className="ts-filter-row group w-full flex items-center justify-between px-2.5 py-1.5 sm:py-2 xl:py-2.5 rounded-[9px] sm:rounded-[11px] border text-left cursor-pointer"
                     style={{
                       background: isSelected
-                        ? clubTokens.filterRowActiveBg
+                        ? palette.accentSoftBg
                         : palette.surfaceElevated,
                       borderColor: isSelected
-                        ? clubTokens.filterRowActiveBorder
+                        ? palette.accentSoftBorder
                         : palette.border,
                     }}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span
                         className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: clubTokens.dot }}
+                        style={{ backgroundColor: dotColor }}
                       />
                       <span
                         className="text-[12.5px] font-medium truncate"
@@ -391,19 +335,19 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                           fontWeight: isSelected ? 600 : 500,
                         }}
                       >
-                        {club.name}
+                        {filterOption.label}
                       </span>
                     </span>
                     <span
                       className="w-[18px] h-[18px] rounded-[5px] flex items-center justify-center shrink-0 border transition-colors"
                       style={{
                         backgroundColor: isSelected
-                          ? clubTokens.dot
+                          ? palette.accentBg
                           : "transparent",
                         borderColor: isSelected
-                          ? clubTokens.dot
+                          ? palette.accentBg
                           : palette.border,
-                        color: "#FFFFFF",
+                        color: palette.accentText,
                       }}
                     >
                       {isSelected && (

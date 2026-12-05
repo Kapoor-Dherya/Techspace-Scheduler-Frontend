@@ -134,8 +134,8 @@ function MeetingCard({
         {canDelete && (
           <button
             className="icon-action"
-            title="Delete meeting"
-            onClick={() => onDelete(meeting)}
+            title="Delete meeting permanently"
+            onClick={() => onDelete?.(meeting)}
           >
             <Trash2 size={15} />
           </button>
@@ -189,6 +189,7 @@ function MeetingPanel({
   onEdit,
   canCreate,
   canEdit,
+  canEditMeeting,
   onUpdateMom,
   onDeleteMeeting,
   canDeleteMeeting,
@@ -217,7 +218,11 @@ function MeetingPanel({
               onDelete={onDeleteMeeting}
               canDelete={canDeleteMeeting?.(meeting)}
               onUpdateMom={onUpdateMom}
-              canEdit={canEdit}
+              canEdit={
+                typeof canEditMeeting === "function"
+                  ? canEditMeeting(meeting)
+                  : Boolean(canEdit)
+              }
             />
           ))
         ) : (
@@ -247,6 +252,7 @@ export default function Dashboard({
   announcements = [],
   onOpenAdminModal,
   onEditMeeting,
+  canEditMeeting,
   onUpdateEventMom,
   onDeleteMeeting,
   canDeleteMeeting,
@@ -294,7 +300,10 @@ export default function Dashboard({
   }, []);
 
   const canManageMeetings =
-    role === "Office Bearer" || role === "Faculty" || role === "Team Lead";
+    role === "Office Bearer" ||
+    role === "Faculty" ||
+    role === "Executive" ||
+    role === "Team Lead";
   const isOBOrFaculty = role === "Office Bearer" || role === "Faculty";
   const isFaculty = role === "Faculty";
   const isExecutive = role === "Executive";
@@ -465,60 +474,94 @@ export default function Dashboard({
           </section>
         )}
 
-        {canPublishAnnouncement && (
-          <section className="panel announcement-panel">
-            <div className="panel-heading">
-              <div>
-                <span className="minimal-kicker">FACULTY UPDATES</span>
-                <h2>Announcements</h2>
-              </div>
+        <section className="panel announcement-panel">
+          <div className="panel-heading">
+            <div>
+              <span className="minimal-kicker">FACULTY UPDATES</span>
+              <h2>Announcements</h2>
+            </div>
 
+            {canPublishAnnouncement && (
               <button
                 className="compact-create-btn"
                 onClick={() => onOpenAdminModal?.("announcement")}
               >
                 <Plus size={14} /> Make Announcement
               </button>
-            </div>
+            )}
+          </div>
 
-            <div className="announcement-list">
-              {announcements && announcements.length > 0 ? (
-                announcements.map((item) => (
-                  <article className="announcement-card" key={item.id}>
-                    <div className="announcement-card-content">
-                      <h3>{item.title}</h3>
-
-                      <p>{item.content || item.description}</p>
-
-                      <span>
-                        {item.createdAt
-                          ? new Date(item.createdAt).toLocaleDateString("en-IN")
-                          : item.date || "Just now"}{" "}
-                        · {item.publisherName || item.postedBy || "TechSpace"}
+          <div className="announcement-list">
+            {announcements && announcements.length > 0 ? (
+              announcements.map((item) => (
+                <article className="announcement-card" key={item.id}>
+                  <div className="announcement-card-content">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <span
+                        className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-[0.04em]"
+                        style={{
+                          backgroundColor: "rgba(99, 102, 241, 0.12)",
+                          color: "inherit",
+                        }}
+                      >
+                        {item.teamName || "Society-wide"}
                       </span>
+                      {item.priority === "urgent" && (
+                        <span
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-[0.04em]"
+                          style={{
+                            backgroundColor: "rgba(239, 68, 68, 0.14)",
+                            color: "#EF4444",
+                          }}
+                        >
+                          Urgent
+                        </span>
+                      )}
+                      {item.isPinned && (
+                        <span
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-[0.04em]"
+                          style={{
+                            backgroundColor: "rgba(245, 158, 11, 0.14)",
+                            color: "#D97706",
+                          }}
+                        >
+                          Pinned
+                        </span>
+                      )}
                     </div>
 
-                    {canDeleteAnnouncement(item) && (
-                      <button
-                        type="button"
-                        className="icon-action"
-                        title="Delete announcement"
-                        aria-label={`Delete ${item.title}`}
-                        onClick={() => onDeleteAnnouncement?.(item)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    )}
-                  </article>
-                ))
-              ) : (
-                <p className="dashboard-empty">
-                  Important society announcements will appear here.
-                </p>
-              )}
-            </div>
-          </section>
-        )}
+                    <h3>{item.title}</h3>
+
+                    <p>{item.content || item.description}</p>
+
+                    <span>
+                      {item.createdAt
+                        ? new Date(item.createdAt).toLocaleDateString("en-IN")
+                        : item.date || "Just now"}{" "}
+                      · {item.publisherName || item.postedBy || "TechSpace"}
+                    </span>
+                  </div>
+
+                  {canDeleteAnnouncement(item) && (
+                    <button
+                      type="button"
+                      className="icon-action"
+                      title="Delete announcement"
+                      aria-label={`Delete ${item.title}`}
+                      onClick={() => onDeleteAnnouncement?.(item)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  )}
+                </article>
+              ))
+            ) : (
+              <p className="dashboard-empty">
+                Important society announcements will appear here.
+              </p>
+            )}
+          </div>
+        </section>
 
         <section className="dashboard-primary-grid">
           <MiniCalendar meetings={meetings} onViewCalendar={calendarAction} />
@@ -533,6 +576,7 @@ export default function Dashboard({
             canDeleteMeeting={canDeleteMeeting}
             canCreate={canCreateMeeting}
             canEdit={canManageMeetings}
+            canEditMeeting={canEditMeeting}
           />
         </section>
 
