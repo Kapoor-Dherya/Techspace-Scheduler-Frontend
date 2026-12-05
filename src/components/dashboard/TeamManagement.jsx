@@ -12,6 +12,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { apiFetch } from "../../services/apiClient";
+import { invalidateTeamsCache } from "../../services/teamService";
 
 const EMPTY_FORM = {
   name: "",
@@ -113,6 +114,7 @@ export default function TeamManagement({
       setEditingTeam(null);
       setForm({ ...EMPTY_FORM });
       setError("");
+      invalidateTeamsCache();
       await onRefresh?.();
     } catch (err) {
       setModalError(getErrorMessage(err));
@@ -138,6 +140,7 @@ export default function TeamManagement({
         method: "DELETE",
       });
 
+      invalidateTeamsCache();
       await onRefresh?.();
     } catch (err) {
       setError(getErrorMessage(err));

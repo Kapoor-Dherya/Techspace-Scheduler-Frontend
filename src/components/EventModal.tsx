@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AnnouncementAudience,
   AttendanceType,
   CalendarEvent,
   ClashCheckResult,
@@ -16,6 +17,7 @@ import {
   CurrentUser,
   GhostOverlapItem,
   GhostRange,
+  MeetingAudience,
   MeetingType,
   ThemeMode,
 } from '../types/calendar';
@@ -27,11 +29,15 @@ import {
   CreateGhostRangePayload,
   CreateMeetingPayload,
 } from '../services/calendarService';
+import type { Team } from '../services/teamService';
 import { findGhostRangeOverlaps, isDateInRange } from '../utils/conflictUtils';
 import {
+  canEditMeeting,
   canPublishAnnouncement,
+  getAllowedAudiencesForRole,
   getAuthorizedClubs,
   isTeamLead,
+  MEETING_AUDIENCE_LABELS,
 } from '../utils/permissions';
 import {
   formatTimeRange,
@@ -56,6 +62,10 @@ interface EventModalProps {
   palette: ThemePalette;
   currentUser: CurrentUser;
   clubs: ClubInfo[];
+  backendTeams?: Team[];
+  teamsLoading?: boolean;
+  teamsError?: string | null;
+  onRetryTeams?: () => void;
   existingEvents: CalendarEvent[];
   ghostRanges: GhostRange[];
   defaultDateKey: string;
@@ -87,6 +97,10 @@ export const EventModal: React.FC<EventModalProps> = ({
   palette,
   currentUser,
   clubs,
+  backendTeams = [],
+  teamsLoading = false,
+  teamsError = null,
+  onRetryTeams,
   existingEvents,
   ghostRanges,
   defaultDateKey,
@@ -117,36 +131,63 @@ export const EventModal: React.FC<EventModalProps> = ({
   const authorizedSubClubs = authorizedClubs.filter(
     (c) => c.category === 'sub-club'
   );
-  const authorizedAnnouncementClubs =
-    currentUser.role === 'team_lead'
-      ? authorizedClubs.filter(
-          (c) =>
-            currentUser.authorizedTeams.includes(c.id) &&
-            c.id !== 'announcements'
-        )
-      : currentUser.role === 'ob' || currentUser.role === 'faculty'
-        ? authorizedClubs
-        : [];
   const defaultMeetingClub =
     authorizedMeetingClubs[0] ??
     clubs.find((c) => c.category !== 'announcement') ??
     clubs[0];
-  const defaultAnnouncementClub =
-    (currentUser.role === 'team_lead'
-      ? authorizedAnnouncementClubs[0]
-      : clubs.find((c) => c.category === 'announcement')) ??
-    authorizedAnnouncementClubs[0] ??
-    clubs[0];
+
+  const canPickAnyTeam =
+    currentUser.role === 'ob' ||
+    currentUser.role === 'faculty' ||
+    currentUser.role === 'executive';
+  const allowedAudiences = getAllowedAudiencesForRole(currentUser.role);
+  const eligibleBackendTeams = canPickAnyTeam
+    ? backendTeams
+    : backendTeams.filter((t) =>
+        currentUser.authorizedTeamIds?.includes(t.id)
+      );
+  const eligibleCoreTeams = eligibleBackendTeams.filter((t) => t.type === 'core');
+  const eligibleSubClubs = eligibleBackendTeams.filter((t) => t.type === 'subclub');
+
+  const canPublishSocietyWideAnnouncement = canPickAnyTeam;
+  const allowedAnnouncementAudiences: AnnouncementAudience[] =
+    canPublishSocietyWideAnnouncement ? ['society', 'team'] : ['team'];
+  const initialAnnouncementAudience: AnnouncementAudience =
+    canPublishSocietyWideAnnouncement ? 'society' : 'team';
+  const initialAnnouncementTeamType: 'Core Team' | 'Sub-Club' =
+    eligibleCoreTeams.length > 0 ? 'Core Team' : 'Sub-Club';
+  const initialAnnouncementTeamId =
+    initialAnnouncementAudience === 'team'
+      ? initialAnnouncementTeamType === 'Core Team'
+        ? (eligibleCoreTeams[0]?.id ?? '')
+        : (eligibleSubClubs[0]?.id ?? '')
+      : '';
+
+  const initialAudience: MeetingAudience = editingEvent?.audience && allowedAudiences.includes(editingEvent.audience)
+    ? editingEvent.audience
+    : editingEvent
+      ? editingEvent.meetingType === 'OB' || !editingEvent.teamId
+        ? allowedAudiences.includes('ob_only')
+          ? 'ob_only'
+          : (allowedAudiences[0] ?? 'team_specific')
+        : 'team_specific'
+      : allowedAudiences.includes('team_specific') &&
+          (eligibleCoreTeams.length > 0 || eligibleSubClubs.length > 0)
+        ? 'team_specific'
+        : (allowedAudiences[0] ?? 'team_specific');
 
   const initialMeetingType: MeetingType =
-    editingEvent?.meetingType ??
-    (convertingGhostRange
-      ? convertingGhostRange.clubId === 'core-team'
-        ? 'Core Team'
-        : 'Sub-Club'
-      : authorizedCoreClubs.length > 0 && !isTeamLead(currentUser)
-        ? 'Core Team'
-        : 'Sub-Club');
+    initialAudience !== 'team_specific'
+      ? 'OB'
+      : editingEvent?.meetingType && editingEvent.meetingType !== 'OB'
+        ? editingEvent.meetingType
+        : convertingGhostRange
+          ? convertingGhostRange.clubId === 'core-team'
+            ? 'Core Team'
+            : 'Sub-Club'
+          : eligibleCoreTeams.length > 0
+            ? 'Core Team'
+            : 'Sub-Club';
 
   const initialClubsForType =
     initialMeetingType === 'Sub-Club' ? authorizedSubClubs : authorizedCoreClubs;
@@ -154,6 +195,15 @@ export const EventModal: React.FC<EventModalProps> = ({
     clubs.find((c) => c.id === (editingEvent?.clubId ?? convertingGhostRange?.clubId)) ??
     initialClubsForType[0] ??
     defaultMeetingClub;
+
+  const initialTeamId =
+    initialAudience !== 'team_specific'
+      ? ''
+      : editingEvent
+        ? (editingEvent.teamId ?? '')
+        : initialMeetingType === 'Core Team'
+          ? (eligibleCoreTeams[0]?.id ?? '')
+          : (eligibleSubClubs[0]?.id ?? '');
 
   const [activeTab, setActiveTab] = useState<AdminActionTab>(
     allowAnnouncement && initialTab === 'announcement' ? 'announcement' : 'meeting'
@@ -166,7 +216,9 @@ export const EventModal: React.FC<EventModalProps> = ({
   const [title, setTitle] = useState(
     editingEvent?.title ?? convertingGhostRange?.title ?? ''
   );
+  const [audience, setAudience] = useState<MeetingAudience>(initialAudience);
   const [meetingType, setMeetingType] = useState<MeetingType>(initialMeetingType);
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(initialTeamId);
   const [clubId, setClubId] = useState<ClubId>(initialMeetingClub.id);
   const [date, setDate] = useState(
     editingEvent?.date ??
@@ -231,15 +283,72 @@ export const EventModal: React.FC<EventModalProps> = ({
     editingGhostRange?.isPrivate ?? false
   );
 
-  // Announcement form state (OB / Faculty only)
-  const [announcementClubId, setAnnouncementClubId] = useState<ClubId>(
-    defaultAnnouncementClub.id
+  // Announcement form state
+  const [announcementAudience, setAnnouncementAudience] =
+    useState<AnnouncementAudience>(initialAnnouncementAudience);
+  const [announcementTeamType, setAnnouncementTeamType] = useState<
+    'Core Team' | 'Sub-Club'
+  >(initialAnnouncementTeamType);
+  const [announcementTeamId, setAnnouncementTeamId] = useState<string>(
+    initialAnnouncementTeamId
   );
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementContent, setAnnouncementContent] = useState('');
+  const [announcementPriority, setAnnouncementPriority] = useState<
+    'normal' | 'urgent'
+  >('normal');
+  const [announcementIsPinned, setAnnouncementIsPinned] = useState(false);
 
-  const scopedMeetingClubs =
-    meetingType === 'Sub-Club' ? authorizedSubClubs : authorizedCoreClubs;
+  const scopedAnnouncementTeams =
+    announcementAudience !== 'team'
+      ? []
+      : announcementTeamType === 'Sub-Club'
+        ? eligibleSubClubs
+        : eligibleCoreTeams;
+
+  useEffect(() => {
+    if (announcementAudience !== 'team') {
+      if (announcementTeamId !== '') setAnnouncementTeamId('');
+      return;
+    }
+    if (
+      scopedAnnouncementTeams.length > 0 &&
+      !scopedAnnouncementTeams.some((t) => t.id === announcementTeamId)
+    ) {
+      setAnnouncementTeamId(scopedAnnouncementTeams[0].id);
+    } else if (scopedAnnouncementTeams.length === 0 && announcementTeamId !== '') {
+      setAnnouncementTeamId('');
+    }
+  }, [
+    announcementAudience,
+    announcementTeamType,
+    backendTeams,
+    scopedAnnouncementTeams,
+    announcementTeamId,
+  ]);
+
+  const scopedBackendTeams =
+    meetingType === 'OB'
+      ? []
+      : meetingType === 'Sub-Club'
+        ? eligibleSubClubs
+        : eligibleCoreTeams;
+
+  useEffect(() => {
+    if (editingEvent) return;
+    if (meetingType === 'OB') {
+      if (selectedTeamId !== '') setSelectedTeamId('');
+      return;
+    }
+    if (
+      scopedBackendTeams.length > 0 &&
+      !scopedBackendTeams.some((t) => t.id === selectedTeamId)
+    ) {
+      setSelectedTeamId(scopedBackendTeams[0].id);
+    } else if (scopedBackendTeams.length === 0 && selectedTeamId !== '') {
+      setSelectedTeamId('');
+    }
+  }, [backendTeams, meetingType, editingEvent, scopedBackendTeams, selectedTeamId]);
 
   // Validation, conflict & submission state
   const [formError, setFormError] = useState<string | null>(null);
@@ -292,8 +401,34 @@ export const EventModal: React.FC<EventModalProps> = ({
     }
   };
 
+  const handleAudienceChange = (nextAudience: MeetingAudience) => {
+    setAudience(nextAudience);
+    setFormError(null);
+    if (nextAudience !== 'team_specific') {
+      setSelectedTeamId('');
+      setMeetingType('OB');
+      setClubId('core-team');
+      return;
+    }
+    const nextType: MeetingType =
+      eligibleCoreTeams.length > 0 ? 'Core Team' : 'Sub-Club';
+    setMeetingType(nextType);
+    const nextTeams =
+      nextType === 'Sub-Club' ? eligibleSubClubs : eligibleCoreTeams;
+    setSelectedTeamId(nextTeams[0]?.id ?? '');
+  };
+
   const handleMeetingTypeChange = (nextType: MeetingType) => {
     setMeetingType(nextType);
+    setFormError(null);
+    if (nextType === 'OB') {
+      setSelectedTeamId('');
+      setClubId('core-team');
+      return;
+    }
+    const nextTeams =
+      nextType === 'Sub-Club' ? eligibleSubClubs : eligibleCoreTeams;
+    setSelectedTeamId(nextTeams[0]?.id ?? '');
     const nextScoped =
       nextType === 'Sub-Club' ? authorizedSubClubs : authorizedCoreClubs;
     if (nextScoped.length > 0 && !nextScoped.some((c) => c.id === clubId)) {
@@ -333,6 +468,9 @@ export const EventModal: React.FC<EventModalProps> = ({
       : undefined;
 
   const validateMeetingInputs = (): string | null => {
+    if (editingEvent && !canEditMeeting(currentUser, editingEvent)) {
+      return 'You are not authorized to edit this meeting.';
+    }
     if (!title.trim()) return 'Meeting topic is required.';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Select a valid meeting date.';
     if (!startTime || !endTime) return 'Start time and end time are required.';
@@ -342,8 +480,19 @@ export const EventModal: React.FC<EventModalProps> = ({
     if (isRescheduling && !isFutureDateTime(date, startTime)) {
       return 'Meetings can only be scheduled for a future date and time.';
     }
-    if (!authorizedClubIds.includes(clubId)) {
-      return 'You are not authorized to schedule meetings for the selected team.';
+    if (!allowedAudiences.includes(audience)) {
+      return 'Your role is not authorized to schedule meetings for the selected audience.';
+    }
+    if (audience === 'team_specific') {
+      if (teamsLoading) {
+        return 'Teams are still loading. Please wait.';
+      }
+      if (!selectedTeamId) {
+        return `Please select a ${meetingType === 'Sub-Club' ? 'Sub Club' : 'Core Team'}.`;
+      }
+      if (!scopedBackendTeams.some((t) => t.id === selectedTeamId)) {
+        return 'Selected team is unavailable or deleted. Please select a valid team.';
+      }
     }
     if (meetingLink.trim()) {
       try {
@@ -400,8 +549,10 @@ export const EventModal: React.FC<EventModalProps> = ({
 
       const payload: CreateMeetingPayload = {
         title: title.trim(),
-        meetingType,
-        clubId,
+        meetingType: audience === 'team_specific' ? meetingType : 'OB',
+        audience,
+        teamId: audience === 'team_specific' ? selectedTeamId : null,
+        clubId: audience === 'team_specific' ? clubId : 'core-team',
         date,
         startTime,
         endTime,
@@ -529,17 +680,32 @@ export const EventModal: React.FC<EventModalProps> = ({
     e.preventDefault();
     setFormError(null);
 
-    if (!announcementTitle.trim() || !announcementContent.trim()) {
+    const trimmedTitle = announcementTitle.trim();
+    const trimmedContent = announcementContent.trim();
+
+    if (!trimmedTitle || !trimmedContent) {
       setFormError('Announcement title and content are required.');
+      return;
+    }
+
+    if (trimmedTitle.length > 150) {
+      setFormError('Announcement title must be 150 characters or fewer.');
+      return;
+    }
+
+    if (announcementAudience === 'team' && !announcementTeamId) {
+      setFormError('Please select a team for a team-specific announcement.');
       return;
     }
 
     setIsSubmitting(true);
     try {
       await onSubmitAnnouncement({
-        clubId: announcementClubId,
-        title: announcementTitle.trim(),
-        content: announcementContent.trim(),
+        title: trimmedTitle,
+        content: trimmedContent,
+        priority: announcementPriority,
+        isPinned: announcementIsPinned,
+        teamId: announcementAudience === 'team' ? announcementTeamId : null,
       });
       onClose();
     } catch (err: any) {
@@ -608,9 +774,11 @@ export const EventModal: React.FC<EventModalProps> = ({
               {allowAnnouncement
                 ? currentUser.role === 'faculty'
                   ? 'Faculty admin scheduling and announcement actions'
-                  : currentUser.role === 'team_lead'
-                    ? `Team Lead scheduling & announcements (${authorizedAnnouncementClubs.map((c) => c.name).join(', ')})`
-                    : 'Office Bearer scheduling and announcement actions'
+                  : currentUser.role === 'executive'
+                    ? 'Executive scheduling and announcement actions'
+                    : currentUser.role === 'team_lead'
+                      ? `Team Lead scheduling & announcements (${eligibleBackendTeams.map((t) => t.name).join(', ') || 'Assigned Teams'})`
+                      : 'Office Bearer scheduling and announcement actions'
                 : `Authorized scope: ${authorizedMeetingClubs.map((c) => c.name).join(', ')}`}
             </p>
           </div>
@@ -747,7 +915,7 @@ export const EventModal: React.FC<EventModalProps> = ({
           </div>
         )}
 
-        {/* FORM A: POST ANNOUNCEMENT (OB ONLY) */}
+        {/* FORM A: POST ANNOUNCEMENT */}
         {activeTab === 'announcement' && allowAnnouncement && (
           <form onSubmit={handleSubmitAnnouncementForm} className="mt-4 space-y-3">
             <div>
@@ -755,46 +923,134 @@ export const EventModal: React.FC<EventModalProps> = ({
                 className="block text-[11.5px] font-semibold mb-1"
                 style={{ color: palette.textSecondary }}
               >
-                Announcement Club
+                Announcement Audience *
               </label>
-              <div
-                className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] border text-[13px]"
+              <select
+                aria-label="Announcement audience"
+                value={announcementAudience}
+                onChange={(e) => {
+                  const next = e.target.value as AnnouncementAudience;
+                  setAnnouncementAudience(next);
+                  if (next === 'society') {
+                    setAnnouncementTeamId('');
+                  }
+                }}
+                disabled={allowedAnnouncementAudiences.length <= 1}
+                className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none cursor-pointer disabled:cursor-default"
                 style={inputStyle}
               >
-                <span className="inline-flex items-center gap-2 font-medium">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{
-                      backgroundColor:
-                        CLUB_THEME_TOKENS[theme][announcementClubId].dot,
-                    }}
-                  />
-                  <span>
-                    {clubs.find((c) => c.id === announcementClubId)?.name ??
-                      'Announcements'}
-                  </span>
-                </span>
-                <select
-                  aria-label="Announcement club"
-                  value={announcementClubId}
-                  onChange={(e) => setAnnouncementClubId(e.target.value as ClubId)}
-                  disabled={authorizedAnnouncementClubs.length <= 1}
-                  className="bg-transparent text-[11.5px] font-semibold focus:outline-none cursor-pointer disabled:cursor-default"
+                {allowedAnnouncementAudiences.includes('society') && (
+                  <option value="society">Society-wide</option>
+                )}
+                {allowedAnnouncementAudiences.includes('team') && (
+                  <option value="team">Specific Team</option>
+                )}
+              </select>
+            </div>
+
+            {announcementAudience === 'team' && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      className="block text-[11.5px] font-semibold mb-1"
+                      style={{ color: palette.textSecondary }}
+                    >
+                      Team Type *
+                    </label>
+                    <select
+                      aria-label="Announcement team type"
+                      value={announcementTeamType}
+                      onChange={(e) =>
+                        setAnnouncementTeamType(
+                          e.target.value as 'Core Team' | 'Sub-Club'
+                        )
+                      }
+                      className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none cursor-pointer"
+                      style={inputStyle}
+                    >
+                      {(eligibleCoreTeams.length > 0 || canPickAnyTeam) && (
+                        <option value="Core Team">Core Team</option>
+                      )}
+                      {(eligibleSubClubs.length > 0 || canPickAnyTeam) && (
+                        <option value="Sub-Club">Sub Club</option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      className="block text-[11.5px] font-semibold mb-1"
+                      style={{ color: palette.textSecondary }}
+                    >
+                      Team *
+                    </label>
+                    {teamsLoading ? (
+                      <div
+                        className="px-3 py-2 rounded-[10px] border text-[12.5px]"
+                        style={inputStyle}
+                      >
+                        Loading teams...
+                      </div>
+                    ) : teamsError ? (
+                      <div
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] border text-[12px]"
+                        style={inputStyle}
+                      >
+                        <span className="truncate">{teamsError}</span>
+                        {onRetryTeams && (
+                          <button
+                            type="button"
+                            onClick={onRetryTeams}
+                            className="font-semibold underline shrink-0 cursor-pointer"
+                          >
+                            Retry
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <select
+                        aria-label="Announcement team"
+                        value={announcementTeamId}
+                        onChange={(e) => setAnnouncementTeamId(e.target.value)}
+                        disabled={scopedAnnouncementTeams.length === 0}
+                        className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none cursor-pointer disabled:cursor-not-allowed"
+                        style={inputStyle}
+                      >
+                        {scopedAnnouncementTeams.length === 0 ? (
+                          <option value="">No eligible teams</option>
+                        ) : (
+                          scopedAnnouncementTeams.map((team) => (
+                            <option key={team.id} value={team.id}>
+                              {team.name}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className="flex items-start gap-2 px-3 py-2 rounded-[10px] border text-[11.5px]"
                   style={{
-                    color: CLUB_THEME_TOKENS[theme][announcementClubId].kickerText,
+                    backgroundColor: isDark
+                      ? 'rgba(245, 158, 11, 0.1)'
+                      : 'rgba(245, 158, 11, 0.08)',
+                    borderColor: isDark
+                      ? 'rgba(245, 158, 11, 0.3)'
+                      : 'rgba(217, 119, 6, 0.25)',
+                    color: isDark ? '#FCD34D' : '#92400E',
                   }}
                 >
-                  {(authorizedAnnouncementClubs.length > 0
-                    ? authorizedAnnouncementClubs
-                    : [defaultAnnouncementClub]
-                  ).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.shortLabel}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    Selecting a team categorizes this announcement, but all
+                    authenticated users can view all announcements.
+                  </span>
+                </div>
+              </>
+            )}
 
             <div>
               <label
@@ -806,6 +1062,7 @@ export const EventModal: React.FC<EventModalProps> = ({
               <input
                 type="text"
                 required
+                maxLength={150}
                 value={announcementTitle}
                 onChange={(e) => setAnnouncementTitle(e.target.value)}
                 placeholder="e.g., Lab 204 Maintenance Window"
@@ -830,6 +1087,48 @@ export const EventModal: React.FC<EventModalProps> = ({
                 className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none resize-none"
                 style={inputStyle}
               />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div>
+                <label
+                  className="block text-[11.5px] font-semibold mb-1"
+                  style={{ color: palette.textSecondary }}
+                >
+                  Priority
+                </label>
+                <select
+                  aria-label="Announcement priority"
+                  value={announcementPriority}
+                  onChange={(e) =>
+                    setAnnouncementPriority(
+                      e.target.value as 'normal' | 'urgent'
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none cursor-pointer"
+                  style={inputStyle}
+                >
+                  <option value="normal">Normal</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </div>
+
+              <label
+                className="flex items-center gap-2 px-3 py-2 rounded-[10px] border text-[12.5px] font-medium cursor-pointer select-none"
+                style={{
+                  ...inputStyle,
+                  color: palette.textPrimary,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  aria-label="Pin announcement"
+                  checked={announcementIsPinned}
+                  onChange={(e) => setAnnouncementIsPinned(e.target.checked)}
+                  className="rounded cursor-pointer"
+                />
+                <span>Pin announcement</span>
+              </label>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">
@@ -887,6 +1186,32 @@ export const EventModal: React.FC<EventModalProps> = ({
               />
             </div>
 
+            <div>
+              <label
+                className="block text-[11.5px] font-semibold mb-1"
+                style={{ color: palette.textSecondary }}
+              >
+                Audience *
+              </label>
+              <select
+                aria-label="Audience"
+                required
+                value={audience}
+                onChange={(e) =>
+                  handleAudienceChange(e.target.value as MeetingAudience)
+                }
+                className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none"
+                style={inputStyle}
+              >
+                {allowedAudiences.map((aud) => (
+                  <option key={aud} value={aud}>
+                    {MEETING_AUDIENCE_LABELS[aud]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {audience === 'team_specific' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label
@@ -896,6 +1221,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                   Meeting Type
                 </label>
                 <select
+                  aria-label="Meeting Type"
                   value={meetingType}
                   onChange={(e) =>
                     handleMeetingTypeChange(e.target.value as MeetingType)
@@ -903,40 +1229,79 @@ export const EventModal: React.FC<EventModalProps> = ({
                   className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none"
                   style={inputStyle}
                 >
-                  {!isTeamLead(currentUser) && authorizedCoreClubs.length > 0 && (
-                    <>
-                      <option value="OB">OB</option>
-                      <option value="Core Team">Core Team</option>
-                    </>
+                  {(canPickAnyTeam || eligibleCoreTeams.length > 0) && (
+                    <option value="Core Team">Core Team</option>
                   )}
-                  {authorizedSubClubs.length > 0 && (
-                    <option value="Sub-Club">Sub-Club</option>
+                  {(canPickAnyTeam || eligibleSubClubs.length > 0) && (
+                    <option value="Sub-Club">Sub Club</option>
                   )}
                 </select>
               </div>
 
               <div>
-                <label
-                  className="block text-[11.5px] font-semibold mb-1"
-                  style={{ color: palette.textSecondary }}
-                >
-                  {meetingType === 'Sub-Club' ? 'Sub-Club' : 'Core Club'}
-                </label>
-                <select
-                  value={clubId}
-                  onChange={(e) => handleClubChange(e.target.value as ClubId)}
-                  disabled={scopedMeetingClubs.length <= 1}
-                  className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none disabled:opacity-80"
-                  style={inputStyle}
-                >
-                  {scopedMeetingClubs.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <label
+                    className="block text-[11.5px] font-semibold mb-1"
+                    style={{ color: palette.textSecondary }}
+                  >
+                    {meetingType === 'Sub-Club' ? 'Sub Club' : 'Core Team'}
+                  </label>
+                  <select
+                    aria-label={meetingType === 'Sub-Club' ? 'Sub Club' : 'Core Team'}
+                    value={
+                      scopedBackendTeams.some((t) => t.id === selectedTeamId)
+                        ? selectedTeamId
+                        : ''
+                    }
+                    onChange={(e) => {
+                      setSelectedTeamId(e.target.value);
+                      setFormError(null);
+                    }}
+                    disabled={teamsLoading || scopedBackendTeams.length === 0}
+                    className="w-full px-3 py-2 rounded-[10px] border text-[13px] focus:outline-none disabled:opacity-80"
+                    style={inputStyle}
+                  >
+                    {teamsLoading ? (
+                      <option value="">Loading teams...</option>
+                    ) : scopedBackendTeams.length === 0 ? (
+                      <option value="">
+                        {meetingType === 'Sub-Club'
+                          ? 'No Sub Clubs available'
+                          : 'No Core Teams available'}
+                      </option>
+                    ) : (
+                      <>
+                        {!scopedBackendTeams.some((t) => t.id === selectedTeamId) && (
+                          <option value="">
+                            {meetingType === 'Sub-Club'
+                              ? 'Select a Sub Club'
+                              : 'Select a Core Team'}
+                          </option>
+                        )}
+                        {scopedBackendTeams.map((team) => (
+                          <option key={team.id} value={team.id}>
+                            {team.name}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                  {teamsError && (
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px]" style={{ color: palette.mandatoryBadgeText }}>
+                      <span>{teamsError}</span>
+                      {onRetryTeams && (
+                        <button
+                          type="button"
+                          onClick={onRetryTeams}
+                          className="underline font-semibold cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
             </div>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               <div className="col-span-2 sm:col-span-1">

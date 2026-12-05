@@ -81,21 +81,55 @@ export default function UserManagement({ theme = "light" }) {
   const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState("");
   const [modalError, setModalError] = useState("");
+  const [teamMemberGroups, setTeamMemberGroups] = useState([]);
 
   const isFaculty = currentUser?.role === "faculty";
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
+
     try {
-      const [me, userResult, teamResult] = await Promise.all([
-        getCurrentUser(),
+      const me = await getCurrentUser();
+      setCurrentUser(me);
+
+      // Team Lead: fetch only teams where they are lead/co-lead.
+      if (me.role === "team_lead") {
+        const ledTeams = (me.teams || []).filter(
+          (team) => team.position === "lead" || team.position === "colead",
+        );
+
+        const teamDetails = await Promise.all(
+          ledTeams.map(async (team) => {
+            const result = await apiFetch(`/api/v1/teams/${team.teamId}`);
+
+            // Supports both wrapped and unwrapped API responses.
+            const details =
+              result?.data?.team ?? result?.data ?? result?.team ?? result;
+
+            return {
+              id: details.id || team.teamId,
+              name: details.name || team.teamName,
+              members: details.members || [],
+            };
+          }),
+        );
+
+        setTeamMemberGroups(teamDetails);
+        setUsers([]);
+        setTeams([]);
+        return;
+      }
+
+      // Existing behavior for Faculty and other roles.
+      const [userResult, teamResult] = await Promise.all([
         apiFetch("/api/v1/users?page=1&limit=100"),
         apiFetch("/api/v1/teams"),
       ]);
-      setCurrentUser(me);
+
       setUsers(userResult?.items || []);
       setTeams(teamResult?.items || []);
+      setTeamMemberGroups([]);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -309,6 +343,122 @@ export default function UserManagement({ theme = "light" }) {
       setDeletingId(null);
     }
   };
+
+  if (currentUser?.role === "team_lead") {
+    const totalMembers = teamMemberGroups.reduce(
+      (total, team) => total + team.members.length,
+      0,
+    );
+
+    return (
+      <div
+        className={`dashboard-page dashboard-minimal um-page ${
+          theme === "dark" ? "dashboard-dark um-dark" : ""
+        }`}
+      >
+        <div className="um-welcome">
+          <div>
+            <span className="um-kicker">TEAM WORKSPACE</span>
+            <h1>Team Members Portal</h1>
+            <p>View members of the teams you lead or co-lead.</p>
+          </div>
+
+          <button
+            className="um-refresh"
+            onClick={loadData}
+            title="Refresh team members"
+            disabled={loading}
+          >
+            <RefreshCw size={16} />
+          </button>
+        </div>
+
+        {error && (
+          <div className="um-feedback um-error" role="alert">
+            {error}
+            <button onClick={() => setError("")} aria-label="Dismiss">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <section className="um-panel">
+            <div className="um-empty">
+              <LoaderCircle className="um-spin" size={24} />
+              <strong>Loading team members...</strong>
+            </div>
+          </section>
+        ) : teamMemberGroups.length === 0 ? (
+          <section className="um-panel">
+            <div className="um-empty">
+              <Users size={26} />
+              <strong>No teams assigned</strong>
+              <span>You are not currently assigned as a Lead or Co-lead.</span>
+            </div>
+          </section>
+        ) : (
+          teamMemberGroups.map((team) => (
+            <section className="um-panel" key={team.id}>
+              <div className="um-panel-heading">
+                <div>
+                  <span className="um-eyebrow">YOUR TEAM</span>
+                  <h2>{team.name}</h2>
+                </div>
+                <span className="um-role team-lead">
+                  {team.members.length} Members
+                </span>
+              </div>
+
+              <div className="um-table-wrap">
+                <table className="um-table">
+                  <thead>
+                    <tr>
+                      <th>MEMBER</th>
+                      <th>POSITION</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {team.members.length > 0 ? (
+                      team.members.map((member) => (
+                        <tr key={member.id}>
+                          <td>
+                            <div className="um-user">
+                              <div className="um-avatar">
+                                {initials(member.name)}
+                              </div>
+                              <div className="um-user-details">
+                                <strong>{member.name}</strong>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <span className="um-role">
+                              {member.position === "colead"
+                                ? "Co-lead"
+                                : member.position === "lead"
+                                  ? "Lead"
+                                  : "Member"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan="2" className="um-empty">
+                          <strong>No members in this team yet.</strong>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ))
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

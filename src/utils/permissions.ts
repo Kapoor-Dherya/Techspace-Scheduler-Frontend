@@ -5,8 +5,33 @@ import {
   ClubInfo,
   CurrentUser,
   GhostRange,
+  MeetingAudience,
   UserRole,
 } from "../types/calendar";
+
+export const MEETING_AUDIENCE_LABELS: Record<MeetingAudience, string> = {
+  ob_only: "OB Only",
+  leads_only: "Leadership",
+  members: "Society-wide",
+  team_specific: "Specific Team",
+};
+
+export function getAllowedAudiencesForRole(
+  role: UserRole,
+): MeetingAudience[] {
+  switch (role) {
+    case "faculty":
+    case "ob":
+      return ["ob_only", "leads_only", "members", "team_specific"];
+    case "executive":
+      return ["leads_only", "team_specific"];
+    case "team_lead":
+      return ["team_specific"];
+    case "member":
+    default:
+      return [];
+  }
+}
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   ob: "Office Bearer",
@@ -85,17 +110,24 @@ export function isTeamLead(user: CurrentUser): boolean {
 }
 
 export function isViewOnlyRole(user: CurrentUser): boolean {
-  return user.role === "executive" || user.role === "member";
+  return user.role === "member";
 }
 
 export function canAccessAdminControls(user: CurrentUser): boolean {
   return (
-    user.role === "ob" || user.role === "team_lead" || user.role === "faculty"
+    user.role === "ob" ||
+    user.role === "team_lead" ||
+    user.role === "faculty" ||
+    user.role === "executive"
   );
 }
 
 export function canViewEverything(_user: CurrentUser): boolean {
   return true;
+}
+
+export function canViewAlerts(user: CurrentUser): boolean {
+  return Boolean(user?.role);
 }
 
 export function canManageUsers(user: CurrentUser): boolean {
@@ -111,14 +143,20 @@ export function canChangeOwnPassword(_user: CurrentUser): boolean {
 }
 
 export function canCreateAnyMeeting(user: CurrentUser): boolean {
-  return user.role === "ob" || user.role === "faculty";
+  return (
+    user.role === "ob" || user.role === "faculty" || user.role === "executive"
+  );
 }
 
 export function canCreateMeeting(
   user: CurrentUser,
   clubId?: ClubId,
 ): boolean {
-  if (user.role === "ob" || user.role === "faculty") {
+  if (
+    user.role === "ob" ||
+    user.role === "faculty" ||
+    user.role === "executive"
+  ) {
     return true;
   }
   if (user.role === "team_lead") {
@@ -127,9 +165,44 @@ export function canCreateMeeting(
         clubId !== "announcements" && user.authorizedTeams.includes(clubId)
       );
     }
-    return user.authorizedTeams.some((t) => t !== "announcements");
+    return (
+      Boolean(user.authorizedTeamIds && user.authorizedTeamIds.length > 0) ||
+      user.authorizedTeams.some((t) => t !== "announcements")
+    );
   }
   return false;
+}
+
+export function canCreateMeetingForTeamId(
+  user: CurrentUser,
+  teamId?: string | null,
+): boolean {
+  if (
+    user.role === "ob" ||
+    user.role === "faculty" ||
+    user.role === "executive"
+  ) {
+    return Boolean(teamId);
+  }
+  if (user.role === "team_lead") {
+    return Boolean(teamId && user.authorizedTeamIds?.includes(teamId));
+  }
+  return false;
+}
+
+export function canCreateMeetingWithAudience(
+  user: CurrentUser,
+  audience: MeetingAudience,
+  teamId?: string | null,
+): boolean {
+  const allowed = getAllowedAudiencesForRole(user.role);
+  if (!allowed.includes(audience)) {
+    return false;
+  }
+  if (audience === "team_specific") {
+    return canCreateMeetingForTeamId(user, teamId);
+  }
+  return !teamId;
 }
 
 export function canCreateMeetingForTeam(
@@ -146,11 +219,14 @@ export function canEditMeeting(
   if (user.role === "faculty") {
     return true;
   }
-  if (user.role === "ob" || user.role === "team_lead") {
-    const isCreator =
-      (Boolean(event.createdById) && event.createdById === user.id) ||
-      event.organizer === user.name;
-    return isCreator;
+  if (
+    user.role === "ob" ||
+    user.role === "team_lead" ||
+    user.role === "executive"
+  ) {
+    return Boolean(
+      user.id && event.createdById && event.createdById === user.id,
+    );
   }
   return false;
 }
@@ -170,7 +246,11 @@ export function canPublishAnnouncement(
   user: CurrentUser,
   clubId?: ClubId,
 ): boolean {
-  if (user.role === "ob" || user.role === "faculty") {
+  if (
+    user.role === "ob" ||
+    user.role === "faculty" ||
+    user.role === "executive"
+  ) {
     return true;
   }
   if (user.role === "team_lead") {
@@ -179,7 +259,27 @@ export function canPublishAnnouncement(
         clubId !== "announcements" && user.authorizedTeams.includes(clubId)
       );
     }
-    return user.authorizedTeams.some((t) => t !== "announcements");
+    return (
+      Boolean(user.authorizedTeamIds && user.authorizedTeamIds.length > 0) ||
+      user.authorizedTeams.some((t) => t !== "announcements")
+    );
+  }
+  return false;
+}
+
+export function canPublishAnnouncementForTeamId(
+  user: CurrentUser,
+  teamId: string | null,
+): boolean {
+  if (
+    user.role === "ob" ||
+    user.role === "faculty" ||
+    user.role === "executive"
+  ) {
+    return true;
+  }
+  if (user.role === "team_lead") {
+    return Boolean(teamId && user.authorizedTeamIds?.includes(teamId));
   }
   return false;
 }

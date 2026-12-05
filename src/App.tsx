@@ -14,6 +14,7 @@ import {
   ClubId,
   CurrentUser,
   GhostRange,
+  MeetingFilterCategory,
   NavSection,
   ThemeMode,
 } from "./types/calendar";
@@ -82,6 +83,15 @@ import { LumaSpin } from "./components/ui/luma-spin";
 import { SpringSegmentedControl } from "./components/ui/SpringSegmentedControl";
 import { getCurrentUser, logout, type AuthUser } from "./services/authService";
 import { getAuthToken } from "./services/apiClient";
+import {
+  fetchTeams,
+  subscribeTeamsChanged,
+  type Team,
+} from "./services/teamService";
+import {
+  getEventTeamLabel,
+  matchesMeetingCategoryFilter,
+} from "./utils/meetingFilters";
 function formatDateKey(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -287,11 +297,36 @@ export function App() {
     sessionStorage.setItem("techspace-active-page", activeNav);
   }, [activeNav]);
 
+  const [backendTeams, setBackendTeams] = useState<Team[]>([]);
+  const [teamsLoading, setTeamsLoading] = useState<boolean>(false);
+  const [teamsError, setTeamsError] = useState<string | null>(null);
+
+  const loadTeams = useCallback(async (forceRefresh = false) => {
+    if (!isBackendConfigured) return;
+    setTeamsLoading(true);
+    setTeamsError(null);
+    try {
+      const list = await fetchTeams(forceRefresh);
+      setBackendTeams(list);
+    } catch (err) {
+      setTeamsError(
+        err instanceof Error ? err.message : "Failed to load teams.",
+      );
+    } finally {
+      setTeamsLoading(false);
+    }
+  }, []);
+
   // Map backend identity to the existing Calendar UI's user shape.
-  // Team UUIDs must be mapped to actual club IDs when teams API is integrated.
   const currentUser: CurrentUser = useMemo(() => {
     if (!authUser) {
-      return { id: "", name: "", role: "member", authorizedTeams: [] };
+      return {
+        id: "",
+        name: "",
+        role: "member",
+        authorizedTeams: [],
+        authorizedTeamIds: [],
+      };
     }
     const teamIds = authUser.teams
       .filter(
@@ -308,6 +343,20 @@ export function App() {
       })
       .filter((id): id is ClubId => Boolean(id));
 
+    const authorizedTeamIds =
+      authUser.role === "ob" ||
+      authUser.role === "faculty" ||
+      authUser.role === "executive"
+        ? backendTeams.map((t) => t.id)
+        : authUser.role === "team_lead"
+          ? authUser.teams
+              .filter(
+                (team) =>
+                  team.position === "lead" || team.position === "colead",
+              )
+              .map((team) => team.teamId)
+          : [];
+
     return {
       id: authUser.id,
       name: authUser.name,
@@ -316,17 +365,20 @@ export function App() {
         authUser.role === "ob" || authUser.role === "faculty"
           ? CLUBS.map((club) => club.id)
           : teamIds,
+      authorizedTeamIds,
     };
-  }, [authUser]);
+  }, [authUser, backendTeams]);
 
   const dashboardRole =
     currentUser.role === "ob"
       ? "Office Bearer"
       : currentUser.role === "faculty"
         ? "Faculty"
-        : currentUser.role === "team_lead"
-          ? "Team Lead"
-          : "Member";
+        : currentUser.role === "executive"
+          ? "Executive"
+          : currentUser.role === "team_lead"
+            ? "Team Lead"
+            : "Member";
 
   const dashboardUser = {
     id: authUser?.id,
@@ -360,7 +412,7 @@ export function App() {
           minute: "2-digit",
         }),
         endTime: event.endTime,
-        team: team?.name || "Society",
+        team: getEventTeamLabel(event, team?.name),
         teamId: event.clubId,
         place: event.location,
         tone: "blue",
@@ -382,7 +434,8 @@ export function App() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [selectedClubFilters, setSelectedClubFilters] = useState<ClubId[]>([]);
+  const [selectedMeetingFilter, setSelectedMeetingFilter] =
+    useState<MeetingFilterCategory>("all");
 
   // Conditional meetings panel starts CLOSED with no selected date
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
@@ -465,28 +518,31 @@ export function App() {
     localStorage.setItem("techspace-theme", theme);
   }, [theme]);
 
-  // Load meetings and announcements when backend is configured
+  const loadMeetings = useCallback(() => {
+    if (!isBackendConfigured || !authUser) return Promise.resolve();
+    const startDate = addDays(todayDateKey, -30);
+    const endDate = addDays(todayDateKey, 90);
+    return fetchMeetings(startDate, endDate).then((backendMeetings) => {
+      setEvents(
+        backendMeetings.filter(
+          (ev) => !removedMeetingIdsRef.current.has(ev.id),
+        ),
+      );
+    });
+  }, [authUser, todayDateKey]);
+
+  // Load teams, meetings, and announcements when backend is configured
   useEffect(() => {
     if (!isBackendConfigured || !authUser) return;
 
     let isMounted = true;
-    // Load a broad date range so Dashboard can show past and upcoming meetings.
-    const startDate = addDays(todayDateKey, -30);
-    const endDate = addDays(todayDateKey, 90);
+    void loadTeams();
 
-    fetchMeetings(startDate, endDate)
-      .then((backendMeetings) => {
-        if (isMounted) {
-          setEvents(
-            backendMeetings.filter(
-              (ev) => !removedMeetingIdsRef.current.has(ev.id),
-            ),
-          );
-        }
-      })
-      .catch((err) => {
+
+main
         console.error("Failed to fetch meetings from backend:", err);
-      });
+      }
+    });
 
     fetchAnnouncements()
       .then((backendAnnouncements) => {
@@ -498,10 +554,15 @@ export function App() {
         console.error("Failed to fetch announcements from backend:", err);
       });
 
+    const unsubscribeTeams = subscribeTeamsChanged(() => {
+      void loadTeams(true).then(() => loadMeetings().catch(() => {}));
+    });
+
     return () => {
       isMounted = false;
+      unsubscribeTeams();
     };
-  }, [authUser, todayDateKey]);
+  }, [authUser, todayDateKey, loadTeams, loadMeetings]);
 
   // Auto-dismiss transient success toast
   useEffect(() => {
@@ -516,19 +577,26 @@ export function App() {
     [],
   );
 
-  const isAllClubsSelected =
-    selectedClubFilters.length === 0 ||
-    selectedClubFilters.length === meetingClubs.length;
+  const isAllMeetingsSelected = selectedMeetingFilter === "all";
 
   const filteredEvents = useMemo(() => {
-    if (isAllClubsSelected) return events;
-    return events.filter((ev) => selectedClubFilters.includes(ev.clubId));
-  }, [events, isAllClubsSelected, selectedClubFilters]);
+    return events.filter((ev) =>
+      matchesMeetingCategoryFilter(ev, selectedMeetingFilter),
+    );
+  }, [events, selectedMeetingFilter]);
 
   const filteredGhostRanges = useMemo(() => {
-    if (isAllClubsSelected) return ghostRanges;
-    return ghostRanges.filter((g) => selectedClubFilters.includes(g.clubId));
-  }, [ghostRanges, isAllClubsSelected, selectedClubFilters]);
+    if (selectedMeetingFilter === "all") return ghostRanges;
+    if (selectedMeetingFilter === "core") {
+      return ghostRanges.filter((g) => g.clubId === "core-team");
+    }
+    if (selectedMeetingFilter === "subclub") {
+      return ghostRanges.filter(
+        (g) => g.clubId !== "core-team" && g.clubId !== "announcements",
+      );
+    }
+    return [];
+  }, [ghostRanges, selectedMeetingFilter]);
 
   const activeLookupDate = selectedDateKey ?? todayDateKey;
 
@@ -717,29 +785,10 @@ export function App() {
     setMiniMonthIndex(next.monthIndex);
   };
 
-  const handleSelectClubFilter = (clubId: ClubId | "all") => {
-    if (clubId === "all") {
-      setSelectedClubFilters([]);
-    } else {
-      if (isAllClubsSelected) {
-        setSelectedClubFilters([clubId]);
-        if (selectedEvent && selectedEvent.clubId !== clubId) {
-          setSelectedEventId(null);
-        }
-      } else {
-        if (selectedClubFilters.includes(clubId)) {
-          const next = selectedClubFilters.filter((id) => id !== clubId);
-          setSelectedClubFilters(next);
-          if (selectedEvent && selectedEvent.clubId === clubId) {
-            setSelectedEventId(null);
-          }
-        } else {
-          const next = [...selectedClubFilters, clubId];
-          setSelectedClubFilters(
-            next.length === meetingClubs.length ? [] : next,
-          );
-        }
-      }
+  const handleSelectMeetingFilter = (filter: MeetingFilterCategory) => {
+    setSelectedMeetingFilter(filter);
+    if (selectedEvent && !matchesMeetingCategoryFilter(selectedEvent, filter)) {
+      setSelectedEventId(null);
     }
   };
 
@@ -790,6 +839,10 @@ export function App() {
     rangeEndDate?: string,
   ) => {
     if (editingId) {
+      const target = events.find((ev) => ev.id === editingId);
+      if (!target || !canEditMeeting(currentUser, target)) {
+        throw new Error("You are not authorized to edit this meeting.");
+      }
       const updated = await updateMeeting(
         { ...payload, id: editingId },
         events,
@@ -966,10 +1019,15 @@ export function App() {
     payload: CreateAnnouncementPayload,
   ) => {
     const created = await publishAnnouncement(payload, currentUser);
-    setAnnouncements((prev) => [
-      created,
-      ...prev.filter((a) => a.id !== created.id),
-    ]);
+    try {
+      const refreshed = await fetchAnnouncements();
+      setAnnouncements(refreshed);
+    } catch {
+      setAnnouncements((prev) => [
+        created,
+        ...prev.filter((a) => a.id !== created.id),
+      ]);
+    }
     setToastMessage(`Announcement "${created.title}" published.`);
   };
 
@@ -1224,7 +1282,7 @@ export function App() {
             }
             onSelectEventFromHeader={(ev) => {
               setActiveNav("calendar");
-              setSelectedClubFilters([]);
+              setSelectedMeetingFilter("all");
               handleSelectEvent(ev);
             }}
             onOpenNotificationDate={(dateKey) => {
@@ -1252,13 +1310,8 @@ export function App() {
                   ghostRanges={filteredGhostRanges}
                   selectedDateMeetingCount={selectedDayEvents.length}
                   clubs={meetingClubs}
-                  activeClubFilter={
-                    isAllClubsSelected
-                      ? "all"
-                      : (selectedClubFilters[0] ?? "all")
-                  }
-                  selectedClubFilters={selectedClubFilters}
-                  onSelectClubFilter={handleSelectClubFilter}
+                  activeMeetingFilter={selectedMeetingFilter}
+                  onSelectMeetingFilter={handleSelectMeetingFilter}
                 />
               </div>
 
@@ -1322,13 +1375,8 @@ export function App() {
                     ghostRanges={filteredGhostRanges}
                     selectedDateMeetingCount={selectedDayEvents.length}
                     clubs={meetingClubs}
-                    activeClubFilter={
-                      isAllClubsSelected
-                        ? "all"
-                        : (selectedClubFilters[0] ?? "all")
-                    }
-                    selectedClubFilters={selectedClubFilters}
-                    onSelectClubFilter={handleSelectClubFilter}
+                    activeMeetingFilter={selectedMeetingFilter}
+                    onSelectMeetingFilter={handleSelectMeetingFilter}
                   />
                 </div>
               </div>
@@ -1356,7 +1404,7 @@ export function App() {
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                     <span>Schedule &amp; Filters</span>
-                    {!isAllClubsSelected && (
+                    {!isAllMeetingsSelected && (
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{ backgroundColor: palette.accentBg }}
@@ -1584,7 +1632,9 @@ export function App() {
               onUpdateEventMom={handleUpdateEventMom}
               onOpenCreateModal={openFreshAdminModal}
             />
-          ) : activeNav === "users" && canManageUsers(currentUser) ? (
+          ) : activeNav === "users" &&
+            (canManageUsers(currentUser) ||
+              currentUser.role === "team_lead") ? (
             <div className="flex-1 min-w-0 min-h-0 overflow-y-auto ts-scroll ts-page-scroll">
               <UserManagement theme={theme} />
             </div>
@@ -1598,6 +1648,10 @@ export function App() {
                 onNavigateCalendar={() => setActiveNav("calendar")}
                 onOpenAdminModal={openDashboardAdminModal}
                 onEditMeeting={handleEditDashboardMeeting}
+                canEditMeeting={(meeting: { id: string }) => {
+                  const event = events.find((item) => item.id === meeting.id);
+                  return Boolean(event && canEditMeeting(currentUser, event));
+                }}
                 onUpdateEventMom={handleUpdateEventMom}
                 onDeleteMeeting={(meeting: { id: string }) =>
                   void handleDeleteEvent(meeting.id)
@@ -1656,6 +1710,10 @@ export function App() {
             palette={palette}
             currentUser={currentUser}
             clubs={CLUBS}
+            backendTeams={backendTeams}
+            teamsLoading={teamsLoading}
+            teamsError={teamsError}
+            onRetryTeams={() => void loadTeams(true)}
             existingEvents={events}
             ghostRanges={ghostRanges}
             defaultDateKey={selectedDateKey ?? todayDateKey}

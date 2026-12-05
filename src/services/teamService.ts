@@ -24,10 +24,29 @@ export interface Team {
 let cachedTeams: Team[] | null = null;
 let clubIdToTeamId: Record<string, string> = {};
 let teamIdToClubId: Record<string, string> = {};
+const teamsListeners = new Set<() => void>();
 
-/** Fetch teams from the backend (or return cached copy). */
-export async function fetchTeams(): Promise<Team[]> {
-  if (cachedTeams) return cachedTeams;
+export function invalidateTeamsCache(): void {
+  cachedTeams = null;
+  teamsListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // Ignore listener errors during cache invalidation
+    }
+  });
+}
+
+export function subscribeTeamsChanged(listener: () => void): () => void {
+  teamsListeners.add(listener);
+  return () => {
+    teamsListeners.delete(listener);
+  };
+}
+
+/** Fetch teams from the backend (or return cached copy unless forceRefresh is true). */
+export async function fetchTeams(forceRefresh = false): Promise<Team[]> {
+  if (cachedTeams && !forceRefresh) return cachedTeams;
   const data = await apiFetch<{
     items?: Team[];
     data?: {

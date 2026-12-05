@@ -2,11 +2,13 @@ import {
   Announcement,
   AppNotification,
   AttendanceType,
+  BackendMeetingType,
   CalendarEvent,
   ClashCheckResult,
   ClubId,
   CurrentUser,
   GhostRange,
+  MeetingAudience,
   MeetingType,
   UserRole,
 } from "../types/calendar";
@@ -16,19 +18,25 @@ import { fetchTeams, getTeamIdForClub, mapTeamIdToClubId } from "./teamService";
 import { addDays, isFutureDateTime } from "../utils/dateUtils";
 import {
   canCancelMeeting,
+  canCreateAnyMeeting,
   canCreateGhostRange,
   canCreateMeetingForTeam,
+  canCreateMeetingForTeamId,
   canDeleteAnnouncement,
   canEditAnnouncement,
   canEditMeeting,
   canManageGhostRange,
   canPermanentlyDeleteMeeting,
   canPublishAnnouncement,
+  canPublishAnnouncementForTeamId,
+  getAllowedAudiencesForRole,
 } from "../utils/permissions";
 
 export interface CreateMeetingPayload {
   title: string;
   meetingType: MeetingType;
+  audience?: MeetingAudience;
+  teamId?: string | null;
   clubId: ClubId;
   date: string;
   startTime: string;
@@ -114,6 +122,7 @@ interface BackendMeeting {
   startTime: string;
   endTime: string;
   type?: string;
+  audience?: MeetingAudience;
   color?: string;
   team?: { id: string; name: string } | null;
   location?: string | null;
@@ -155,18 +164,38 @@ function mapBackendMeetingToCalendarEvent(m: BackendMeeting): CalendarEvent {
     clubId = normalizeToValidClubId(resolved || m.team.name);
   }
 
+  let backendType: BackendMeetingType | undefined;
   let meetingType: MeetingType = "Core Team";
   if (m.type === "ob") {
+    backendType = "ob";
     meetingType = "OB";
   } else if (m.type === "subclub") {
+    backendType = "subclub";
     meetingType = "Sub-Club";
+  } else if (m.type === "core") {
+    backendType = "core";
+    meetingType = "Core Team";
   }
+
+  const unresolvedTeam = Boolean(backendType !== "ob" && !m.team?.id);
+  const validAudience: MeetingAudience | undefined =
+    m.audience === "ob_only" ||
+    m.audience === "leads_only" ||
+    m.audience === "members" ||
+    m.audience === "team_specific"
+      ? m.audience
+      : undefined;
 
   return {
     id: m.id,
     title: m.topic || "Untitled Meeting",
     shortTitle: (m.topic || "Meeting").slice(0, 14),
     meetingType,
+    backendType,
+    audience: validAudience,
+    teamId: m.team?.id ?? null,
+    teamName: m.team?.name ?? null,
+    unresolvedTeam,
     clubId,
     date: m.date,
     startTime: m.startTime,
@@ -308,7 +337,51 @@ export async function createMeeting(
     );
   }
 
-  if (!canCreateMeetingForTeam(currentUser, payload.clubId)) {
+  const resolvedAudience: MeetingAudience =
+    payload.audience ??
+    (payload.meetingType === "OB" ? "ob_only" : "team_specific");
+
+  const allowedAudiences = getAllowedAudiencesForRole(currentUser.role);
+  if (!allowedAudiences.includes(resolvedAudience)) {
+    throw new ApiServiceError(
+      `Your role (${currentUser.role}) cannot create meetings with audience '${resolvedAudience}'.`,
+      403,
+      "FORBIDDEN",
+    );
+  }
+
+  if (resolvedAudience !== "team_specific" && payload.teamId) {
+    throw new ApiServiceError(
+      `teamId must be null for '${resolvedAudience}' audience type.`,
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+
+  if (resolvedAudience !== "team_specific") {
+    if (!canCreateAnyMeeting(currentUser)) {
+      throw new ApiServiceError(
+        "You are not authorized to create non-team meetings.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+  } else if (payload.teamId !== undefined) {
+    if (!payload.teamId || !payload.teamId.trim()) {
+      throw new ApiServiceError(
+        `Please select a ${payload.meetingType === "Sub-Club" ? "Sub Club" : "Core Team"} for this meeting.`,
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+    if (!canCreateMeetingForTeamId(currentUser, payload.teamId)) {
+      throw new ApiServiceError(
+        "You are not authorized to schedule meetings for this team.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+  } else if (!canCreateMeetingForTeam(currentUser, payload.clubId)) {
     throw new ApiServiceError(
       "You are not authorized to schedule meetings for this team.",
       403,
@@ -322,39 +395,40 @@ export async function createMeeting(
       "INVALID_CLUB",
     );
   }
-  if (payload.meetingType === "Sub-Club" && payload.clubId === "core-team") {
-    throw new ApiServiceError(
-      "Sub-Club meetings must be assigned to a sub-club.",
-      400,
-      "INVALID_CLUB",
-    );
-  }
-  if (
-    (payload.meetingType === "Core Team" || payload.meetingType === "OB") &&
-    payload.clubId !== "core-team"
-  ) {
-    throw new ApiServiceError(
-      "Core Team and OB meetings must be assigned to the Core Team club.",
-      400,
-      "INVALID_CLUB",
-    );
-  }
 
   if (isBackendConfigured) {
-    await fetchTeams().catch(() => {});
+    const teams = await fetchTeams();
     let teamId: string | null = null;
-    if (payload.meetingType !== "OB" && payload.clubId !== "core-team") {
-      try {
-        teamId = await getTeamIdForClub(payload.clubId);
-      } catch {
-        teamId = null;
+    if (resolvedAudience !== "team_specific") {
+      teamId = null;
+    } else if (payload.teamId !== undefined) {
+      const candidateId = payload.teamId?.trim() || "";
+      if (!candidateId) {
+        throw new ApiServiceError(
+          `Please select a ${payload.meetingType === "Sub-Club" ? "Sub Club" : "Core Team"} for this meeting.`,
+          400,
+          "VALIDATION_ERROR",
+        );
       }
-    } else if (payload.clubId === "core-team" && payload.meetingType !== "OB") {
-      try {
-        teamId = await getTeamIdForClub("core-team");
-      } catch {
-        teamId = null;
+      const matchedTeam = teams.find((t) => t.id === candidateId);
+      if (!matchedTeam) {
+        throw new ApiServiceError(
+          "Selected team could not be found. Please refresh and select an active team.",
+          400,
+          "UNRESOLVED_TEAM",
+        );
       }
+      const expectedType = payload.meetingType === "Sub-Club" ? "subclub" : "core";
+      if (matchedTeam.type !== expectedType) {
+        throw new ApiServiceError(
+          `Selected team "${matchedTeam.name}" does not match meeting category "${payload.meetingType}".`,
+          400,
+          "INVALID_TEAM_CATEGORY",
+        );
+      }
+      teamId = matchedTeam.id;
+    } else {
+      teamId = await getTeamIdForClub(payload.clubId);
     }
 
     const backendPayload = {
@@ -362,6 +436,7 @@ export async function createMeeting(
       date: payload.date,
       startTime: payload.startTime,
       endTime: payload.endTime,
+      audience: resolvedAudience,
       teamId,
       note: payload.description?.trim() ?? null,
       location: payload.location?.trim() ?? null,
@@ -451,39 +526,76 @@ export async function updateMeeting(
       "INVALID_CLUB",
     );
   }
-  if (payload.meetingType === "Sub-Club" && payload.clubId === "core-team") {
+
+  const resolvedAudience: MeetingAudience =
+    payload.audience ??
+    target.audience ??
+    (payload.meetingType === "OB" ? "ob_only" : "team_specific");
+
+  const allowedAudiences = getAllowedAudiencesForRole(currentUser.role);
+  if (!allowedAudiences.includes(resolvedAudience)) {
     throw new ApiServiceError(
-      "Sub-Club meetings must be assigned to a sub-club.",
-      400,
-      "INVALID_CLUB",
+      `Your role (${currentUser.role}) cannot set meeting audience to '${resolvedAudience}'.`,
+      403,
+      "FORBIDDEN",
     );
   }
-  if (
-    (payload.meetingType === "Core Team" || payload.meetingType === "OB") &&
-    payload.clubId !== "core-team"
-  ) {
+
+  if (resolvedAudience !== "team_specific" && payload.teamId) {
     throw new ApiServiceError(
-      "Core Team and OB meetings must be assigned to the Core Team club.",
+      `teamId must be null for '${resolvedAudience}' audience type.`,
       400,
-      "INVALID_CLUB",
+      "VALIDATION_ERROR",
     );
   }
 
   if (isBackendConfigured) {
-    await fetchTeams().catch(() => {});
+    const teams = await fetchTeams();
     let teamId: string | null = null;
-    if (payload.meetingType !== "OB" && payload.clubId !== "core-team") {
-      try {
-        teamId = await getTeamIdForClub(payload.clubId);
-      } catch {
-        teamId = null;
+    if (resolvedAudience !== "team_specific") {
+      if (!canCreateAnyMeeting(currentUser)) {
+        throw new ApiServiceError(
+          "You are not authorized to change a meeting to a non-team audience.",
+          403,
+          "FORBIDDEN",
+        );
       }
-    } else if (payload.clubId === "core-team" && payload.meetingType !== "OB") {
-      try {
-        teamId = await getTeamIdForClub("core-team");
-      } catch {
-        teamId = null;
+      teamId = null;
+    } else if (payload.teamId !== undefined) {
+      const candidateId = payload.teamId?.trim() || "";
+      if (!candidateId) {
+        throw new ApiServiceError(
+          `Please select a ${payload.meetingType === "Sub-Club" ? "Sub Club" : "Core Team"} for this meeting.`,
+          400,
+          "VALIDATION_ERROR",
+        );
       }
+      const matchedTeam = teams.find((t) => t.id === candidateId);
+      if (!matchedTeam) {
+        throw new ApiServiceError(
+          "Selected team could not be found. Please refresh and select an active team.",
+          400,
+          "UNRESOLVED_TEAM",
+        );
+      }
+      const expectedType = payload.meetingType === "Sub-Club" ? "subclub" : "core";
+      if (matchedTeam.type !== expectedType) {
+        throw new ApiServiceError(
+          `Selected team "${matchedTeam.name}" does not match meeting category "${payload.meetingType}".`,
+          400,
+          "INVALID_TEAM_CATEGORY",
+        );
+      }
+      if (!canCreateMeetingForTeamId(currentUser, matchedTeam.id)) {
+        throw new ApiServiceError(
+          "You are not authorized to assign meetings to this team.",
+          403,
+          "FORBIDDEN",
+        );
+      }
+      teamId = matchedTeam.id;
+    } else {
+      teamId = await getTeamIdForClub(payload.clubId);
     }
 
     const backendPayload = {
@@ -491,6 +603,7 @@ export async function updateMeeting(
       date: payload.date,
       startTime: payload.startTime,
       endTime: payload.endTime,
+      audience: resolvedAudience,
       teamId,
       note: payload.description?.trim() ?? null,
       location: payload.location?.trim() ?? null,
@@ -619,13 +732,18 @@ function mapBackendAnnouncementToFrontend(
   return {
     id: a.id,
     clubId,
+    type: a.type === "team" || a.team?.id ? "team" : "society",
+    teamId: a.team?.id ?? null,
+    teamName: a.team?.name ?? null,
     title: a.title,
     content: a.content,
     priority: a.priority === "urgent" ? "urgent" : "normal",
+    isPinned: Boolean(a.isPinned),
     publisherName: a.createdBy?.name || "TechSpace",
     publisherRole: a.createdBy?.role,
     createdById: a.createdBy?.id,
     createdAt: a.createdAt,
+    updatedAt: a.updatedAt ?? null,
     isDemoOnly: false,
   };
 }
@@ -654,9 +772,36 @@ export async function publishAnnouncement(
     );
   }
 
+  const trimmedTitle = payload.title.trim();
+  const trimmedContent = payload.content.trim();
+  if (!trimmedTitle || trimmedTitle.length > 150) {
+    throw new ApiServiceError(
+      "Announcement title must be between 1 and 150 characters.",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+  if (!trimmedContent) {
+    throw new ApiServiceError(
+      "Announcement content is required.",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+
   const targetClubId = payload.clubId;
 
-  if (!canPublishAnnouncement(currentUser, targetClubId)) {
+  if (payload.teamId !== undefined) {
+    if (!canPublishAnnouncementForTeamId(currentUser, payload.teamId)) {
+      throw new ApiServiceError(
+        currentUser.role === "team_lead"
+          ? "Team Leads can only publish announcements for teams they lead or co-lead."
+          : "You are not authorized to publish announcements.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+  } else if (!canPublishAnnouncement(currentUser, targetClubId)) {
     throw new ApiServiceError(
       currentUser.role === "team_lead"
         ? "Team Leads can only publish announcements for their authorized teams."
@@ -711,10 +856,10 @@ export async function publishAnnouncement(
     }
   }
 
-  // Society-wide scope check: only OB can create society-wide announcements
+  // Society-wide scope check: Team Leads cannot publish society-wide announcements
   if (teamId === null && currentUser.role === "team_lead") {
     throw new ApiServiceError(
-      "Only Office Bearers can publish society-wide announcements.",
+      "Only Office Bearers, Faculty, and Executives can publish society-wide announcements.",
       403,
       "FORBIDDEN",
     );
