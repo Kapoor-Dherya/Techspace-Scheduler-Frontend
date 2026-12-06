@@ -1351,3 +1351,64 @@
   gap: 8px;
   padding-left: 35px;
 }
+
+/* Team Lead: add existing or create a new member */
+.um-member-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  padding: 4px;
+  margin: 4px 0 18px;
+  border: 1px solid #eae2d9;
+  border-radius: 9px;
+  background: #f8f5f0;
+}
+.um-member-mode-switch button {
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 8px;
+  background: transparent;
+  color: #716960;
+  font: 700 11px "DM Sans", sans-serif;
+  cursor: pointer;
+}
+.um-member-mode-switch button.active {
+  background: #fff;
+  color: #e64b4b;
+  box-shadow: 0 1px 4px #29272512;
+}
+.um-member-mode-switch button:disabled { opacity: .6; cursor: not-allowed; }
+.um-add-member-fields input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 13px;
+  border: 1px solid #e4eaf1;
+  border-radius: 7px;
+  background: #fff;
+  color: #292725;
+  font: 12px "DM Sans", sans-serif;
+  outline: none;
+}
+.um-add-member-fields input:focus {
+  border-color: #e64b4b;
+  box-shadow: 0 0 0 3px #e64b4b15;
+}
+.um-add-member-fields input:disabled { opacity: .65; cursor: not-allowed; }
+.um-member-fixed-position {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 13px;
+  margin: 0 0 17px;
+  border: 1px solid #eae2d9;
+  border-radius: 7px;
+  background: #faf7f3;
+  color: #435771;
+  font-size: 11px;
+}
+.um-member-fixed-position strong { color: #23845b; font-size: 11px; }
+.um-dark .um-member-mode-switch { background: #24242a; border-color: #3a3a42; }
+.um-dark .um-member-mode-switch button { color: #c2bdc7; }
+.um-dark .um-member-mode-switch button.active { background: #34343c; color: #ff7777; }
+.um-dark .um-add-member-fields input { background: #24242a; border-color: #3a3a42; color: #f1efec; }
+.um-dark .um-member-fixed-position { background: #24242a; border-color: #3a3a42; color: #d5d0d9; }

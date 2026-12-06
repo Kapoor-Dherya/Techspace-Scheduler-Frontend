@@ -90,15 +90,12 @@ export default function UserManagement({ theme = "light" }) {
   const [showAddMember, setShowAddMember] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [selectedUserId, setSelectedUserId] = useState("");
-  const [memberPosition, setMemberPosition] = useState("member");
+  const [memberMode, setMemberMode] = useState("existing");
+  const [newMember, setNewMember] = useState({ name: "", email: "", password: "" });
   const [memberActionLoading, setMemberActionLoading] = useState(false);
   const [memberActionError, setMemberActionError] = useState("");
   const [memberActionSuccess, setMemberActionSuccess] = useState("");
-  const [editingMemberId, setEditingMemberId] = useState(null);
   const [removingMemberId, setRemovingMemberId] = useState(null);
-  const [pendingPositionChange, setPendingPositionChange] = useState(null);
-  const [positionEditor, setPositionEditor] = useState(null);
-  const [selectedPosition, setSelectedPosition] = useState("member");
 
   const isFaculty = currentUser?.role === "faculty";
 
@@ -160,7 +157,8 @@ export default function UserManagement({ theme = "light" }) {
   const openAddMember = (team) => {
     setSelectedTeam(team);
     setSelectedUserId("");
-    setMemberPosition("member");
+    setMemberMode("existing");
+    setNewMember({ name: "", email: "", password: "" });
     setMemberActionError("");
     setShowAddMember(true);
   };
@@ -178,7 +176,7 @@ export default function UserManagement({ theme = "light" }) {
       await addOrUpdateTeamMember(
         selectedTeam.id,
         selectedUserId,
-        memberPosition,
+        "member",
       );
       setShowAddMember(false);
       setMemberActionSuccess("Member added successfully.");
@@ -190,51 +188,54 @@ export default function UserManagement({ theme = "light" }) {
     }
   };
 
-  const openPositionEditor = (team, member) => {
-    setMemberActionError("");
-    setSelectedPosition(member.position || "member");
-    setPositionEditor({ team, member });
-  };
+  const handleCreateAndAddMember = async () => {
+    if (!selectedTeam) return;
+    const name = newMember.name.trim();
+    const email = newMember.email.trim().toLowerCase();
+    const password = newMember.password;
 
-  const continuePositionChange = () => {
-    if (!positionEditor || selectedPosition === (positionEditor.member.position || "member")) {
-      setPositionEditor(null);
+    if (!name || !email || !password) {
+      setMemberActionError("Name, email and password are required.");
       return;
     }
-    setPendingPositionChange({
-      ...positionEditor,
-      newPosition: selectedPosition,
-    });
-    setPositionEditor(null);
-  };
+    if (password.length < 8) {
+      setMemberActionError("Password must be at least 8 characters.");
+      return;
+    }
 
-  const confirmPositionChange = async () => {
-    if (!pendingPositionChange || editingMemberId) return;
-
-    const { team, member, newPosition } = pendingPositionChange;
-    setEditingMemberId(member.id);
+    setMemberActionLoading(true);
     setMemberActionError("");
-
     try {
-      await addOrUpdateTeamMember(team.id, member.id, newPosition);
-      const positionName = {
-        member: "Member",
-        lead: "Lead",
-        colead: "Co-lead",
-      }[newPosition];
-      setMemberActionSuccess(
-        `${member.name}'s position changed to ${positionName}.`,
-      );
-      setPendingPositionChange(null);
+      await apiFetch("/api/v1/users", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          email,
+          password,
+          role: "member",
+          teams: [{ teamId: selectedTeam.id, position: "member" }],
+        }),
+      });
+      setShowAddMember(false);
+      setMemberActionSuccess("New member created and added to the team.");
       await loadData();
     } catch (err) {
       setMemberActionError(getErrorMessage(err));
     } finally {
-      setEditingMemberId(null);
+      setMemberActionLoading(false);
     }
   };
 
   const handleRemoveMember = async (team, member) => {
+    if (
+      member.id === currentUser?.id ||
+      member.position === "lead" ||
+      member.position === "colead"
+    ) {
+      setMemberActionError("Team Leads can only remove regular members, not themselves or team Leads/Co-leads.");
+      return;
+    }
+
     if (
       !window.confirm(
         `Remove ${member.name} from ${team.name}? Their account will not be deleted.`,
@@ -588,21 +589,21 @@ export default function UserManagement({ theme = "light" }) {
                             <div className="um-actions">
                               <button
                                 type="button"
-                                className="um-edit-position"
-                                title="Edit team position"
-                                onClick={() => openPositionEditor(team, member)}
-                                disabled={editingMemberId === member.id || removingMemberId === member.id}
-                                aria-label={`Edit ${member.name}'s position`}
-                              >
-                                <Pencil size={13} />
-                                Edit
-                              </button>
-                              <button
-                                type="button"
                                 className="um-delete"
-                                title="Remove from team"
+                                title={
+                                  member.id === currentUser?.id
+                                    ? "You cannot remove yourself"
+                                    : member.position === "lead" || member.position === "colead"
+                                      ? "Only Faculty/OB can remove Leads or Co-leads"
+                                      : "Remove from team"
+                                }
                                 aria-label={`Remove ${member.name} from ${team.name}`}
-                                disabled={removingMemberId === member.id}
+                                disabled={
+                                  removingMemberId === member.id ||
+                                  member.id === currentUser?.id ||
+                                  member.position === "lead" ||
+                                  member.position === "colead"
+                                }
                                 onClick={() => handleRemoveMember(team, member)}
                               >
                                 {removingMemberId === member.id ? (
@@ -638,218 +639,84 @@ export default function UserManagement({ theme = "light" }) {
               }
             }}
           >
-            <div
-              className="um-modal um-add-member-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="um-add-member-title"
-            >
+            <div className="um-modal um-add-member-modal" role="dialog" aria-modal="true" aria-labelledby="um-add-member-title">
               <div className="um-modal-heading">
                 <div>
                   <span className="um-eyebrow">TEAM MANAGEMENT</span>
                   <h2 id="um-add-member-title">Add Team Member</h2>
-                  <p>Add a user to {selectedTeam?.name}</p>
+                  <p>Add a member to {selectedTeam?.name}</p>
                 </div>
-                <button
-                  type="button"
-                  className="um-close"
-                  onClick={() => setShowAddMember(false)}
-                  disabled={memberActionLoading}
-                  aria-label="Close"
-                >
+                <button type="button" className="um-close" onClick={() => setShowAddMember(false)} disabled={memberActionLoading} aria-label="Close">
                   <X size={18} />
                 </button>
               </div>
 
-              <div className="um-add-member-fields">
-                <label>
-                  <span>Select User</span>
-                  <select
-                    value={selectedUserId}
-                    disabled={memberActionLoading}
-                    onChange={(e) => {
-                      setSelectedUserId(e.target.value);
-                      setMemberPosition("member");
-                    }}
-                  >
-                    <option value="">Choose a user</option>
-                    {availableUsers
-                      .filter(
-                        (user) =>
-                          !selectedTeam?.members.some(
-                            (member) => member.id === user.id,
-                          ),
-                      )
-                      .map((user) => (
-                        <option key={user.id} value={user.id}>
-                          {user.name} · {roleLabel(user.role)}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-
-                <label>
-                  <span>Team Position</span>
-                  <select
-                    value={memberPosition}
-                    disabled={!selectedUserId || memberActionLoading}
-                    onChange={(e) => setMemberPosition(e.target.value)}
-                  >
-                    <option value="member">Member</option>
-                    {availableUsers.find((user) => user.id === selectedUserId)
-                      ?.role === "team_lead" && (
-                      <>
-                        <option value="lead">Lead</option>
-                        <option value="colead">Co-lead</option>
-                      </>
-                    )}
-                  </select>
-                  <small>
-                    Only users whose account role is Team Lead can be assigned
-                    as Lead or Co-lead. Other users can only be Members.
-                  </small>
-                </label>
+              <div className="um-member-mode-switch">
+                <button type="button" className={memberMode === "existing" ? "active" : ""} onClick={() => { setMemberMode("existing"); setMemberActionError(""); }} disabled={memberActionLoading}>
+                  Existing User
+                </button>
+                <button type="button" className={memberMode === "new" ? "active" : ""} onClick={() => { setMemberMode("new"); setMemberActionError(""); }} disabled={memberActionLoading}>
+                  Create New User
+                </button>
               </div>
 
-              {memberActionError && (
-                <div className="um-feedback um-error" role="alert">
-                  {memberActionError}
+              {memberMode === "existing" ? (
+                <div className="um-add-member-fields">
+                  <label>
+                    <span>Select User</span>
+                    <select value={selectedUserId} disabled={memberActionLoading} onChange={(e) => setSelectedUserId(e.target.value)}>
+                      <option value="">Choose an existing user</option>
+                      {availableUsers
+                        .filter((user) => !selectedTeam?.members.some((member) => member.id === user.id))
+                        .map((user) => (
+                          <option key={user.id} value={user.id}>
+                            {user.name} · {roleLabel(user.role)}
+                          </option>
+                        ))}
+                    </select>
+                    <small>The selected user will be added with the Member position.</small>
+                  </label>
+                  {availableUsers.filter((user) => !selectedTeam?.members.some((member) => member.id === user.id)).length === 0 && (
+                    <small>There are no available existing users to add.</small>
+                  )}
+                </div>
+              ) : (
+                <div className="um-add-member-fields">
+                  <label>
+                    <span>Full Name</span>
+                    <input type="text" value={newMember.name} placeholder="Enter full name" disabled={memberActionLoading}
+                      onChange={(e) => setNewMember((prev) => ({ ...prev, name: e.target.value }))} />
+                  </label>
+                  <label>
+                    <span>Email Address</span>
+                    <input type="email" value={newMember.email} placeholder="Enter email address" disabled={memberActionLoading}
+                      onChange={(e) => setNewMember((prev) => ({ ...prev, email: e.target.value }))} />
+                  </label>
+                  <label>
+                    <span>Password</span>
+                    <input type="password" value={newMember.password} placeholder="At least 8 characters" disabled={memberActionLoading}
+                      onChange={(e) => setNewMember((prev) => ({ ...prev, password: e.target.value }))} />
+                    <small>A new Member account will be created and assigned to this team.</small>
+                  </label>
                 </div>
               )}
 
+              <div className="um-member-fixed-position">
+                <span>Team Position</span>
+                <strong>Member</strong>
+              </div>
+
+              {memberActionError && <div className="um-feedback um-error" role="alert">{memberActionError}</div>}
+
               <div className="um-modal-actions">
-                <button
-                  type="button"
-                  className="um-cancel"
-                  onClick={() => setShowAddMember(false)}
-                  disabled={memberActionLoading}
-                >
-                  Cancel
-                </button>
+                <button type="button" className="um-cancel" onClick={() => setShowAddMember(false)} disabled={memberActionLoading}>Cancel</button>
                 <button
                   type="button"
                   className="um-primary-btn"
-                  disabled={memberActionLoading || !selectedUserId}
-                  onClick={handleAddMember}
+                  disabled={memberActionLoading || (memberMode === "existing" && !selectedUserId) || (memberMode === "new" && (!newMember.name.trim() || !newMember.email.trim() || !newMember.password))}
+                  onClick={memberMode === "existing" ? handleAddMember : handleCreateAndAddMember}
                 >
-                  {memberActionLoading ? "Adding..." : "Add Member"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {positionEditor && (
-          <div className="um-overlay">
-            <div className="um-modal um-position-editor-modal" role="dialog" aria-modal="true" aria-labelledby="um-position-editor-title">
-              <div className="um-modal-heading">
-                <div>
-                  <span className="um-eyebrow">EDIT TEAM POSITION</span>
-                  <h2 id="um-position-editor-title">Change Position</h2>
-                  <p>Choose a new position for <strong>{positionEditor.member.name}</strong>.</p>
-                </div>
-                <button type="button" className="um-close" onClick={() => setPositionEditor(null)} aria-label="Close"><X size={18} /></button>
-              </div>
-              <div className="um-add-member-fields">
-                <label>
-                  <span>TEAM POSITION</span>
-                  <select value={selectedPosition} onChange={(e) => setSelectedPosition(e.target.value)}>
-                    <option value="member">Member</option>
-                    {availableUsers.find((user) => user.id === positionEditor.member.id)?.role === "team_lead" && (
-                      <>
-                        <option value="lead">Lead</option>
-                        <option value="colead">Co-lead</option>
-                      </>
-                    )}
-                  </select>
-                </label>
-              </div>
-              <div className="um-modal-actions">
-                <button type="button" className="um-cancel" onClick={() => setPositionEditor(null)}>Cancel</button>
-                <button type="button" className="um-primary-btn" onClick={continuePositionChange} disabled={selectedPosition === (positionEditor.member.position || "member")}>Continue</button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {pendingPositionChange && (
-          <div className="um-overlay">
-            <div
-              className="um-modal um-confirm-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="um-position-confirm-title"
-            >
-              <div className="um-modal-heading">
-                <div>
-                  <span className="um-eyebrow">CONFIRM POSITION CHANGE</span>
-                  <h2 id="um-position-confirm-title">Change Member Position</h2>
-                  <p>
-                    Change <strong>{pendingPositionChange.member.name}</strong>'s
-                    position in <strong>{pendingPositionChange.team.name}</strong>?
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="um-close"
-                  onClick={() => setPendingPositionChange(null)}
-                  disabled={editingMemberId !== null}
-                  aria-label="Close"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="um-position-change">
-                <span>
-                  {{
-                    member: "Member",
-                    lead: "Lead",
-                    colead: "Co-lead",
-                  }[pendingPositionChange.member.position || "member"]}
-                </span>
-                <span className="um-position-arrow">→</span>
-                <strong>
-                  {{
-                    member: "Member",
-                    lead: "Lead",
-                    colead: "Co-lead",
-                  }[pendingPositionChange.newPosition]}
-                </strong>
-              </div>
-
-              <p className="um-confirm-note">
-                This changes the user's position in this team only. Their account
-                role will remain unchanged.
-              </p>
-
-              {memberActionError && (
-                <div className="um-feedback um-error" role="alert">
-                  {memberActionError}
-                </div>
-              )}
-
-              <div className="um-modal-actions">
-                <button
-                  type="button"
-                  className="um-cancel"
-                  onClick={() => {
-                    if (editingMemberId === null) {
-                      setPendingPositionChange(null);
-                      setMemberActionError("");
-                    }
-                  }}
-                  disabled={editingMemberId !== null}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="um-primary-btn"
-                  onClick={confirmPositionChange}
-                  disabled={editingMemberId !== null}
-                >
-                  {editingMemberId !== null ? "Updating..." : "Confirm Change"}
+                  {memberActionLoading ? (memberMode === "existing" ? "Adding..." : "Creating...") : (memberMode === "existing" ? "Add Member" : "Create & Add")}
                 </button>
               </div>
             </div>
